@@ -1,0 +1,272 @@
+# Krikbuzz Live — Development Progress
+
+> **Last updated:** 2026-12-25 (00:16 IST)  
+> **Session status:** **ALL mandatory (`M1`–`M7`) + good-to-have (`G1`, `G2`) + bonus (`B1`, `B2`, `B3`) implemented!** (`61/61` server tests passing, Vite build `5.61s`, live server running on `http://localhost:4000` with Atlas, Gemini/Groq, Redis Cloud, PWA `v2`, Voice Ask & Web Push VAPID). Ready for **always-on HTTPS deployment before Dec 27**.  
+> **Git status:** Uncommitted working tree on branch `master` (awaiting user approval before any commit/push).  
+> **Target completion:** Before Saturday, **December 26, 2026** (submission deadline **December 27, 2026**; operational uptime through **January 31, 2027**).
+
+---
+
+## 1. Completed Features
+
+- **Project Rules & Architecture (`Planning`):**
+  - Finalized [PROJECT_RULES.md](PROJECT_RULES.md) with cleaned-up workflow rules, full requirement tracker (`M1`–`M7`, `G1`–`G2`, `B1`–`B3`), ADR log with superseded decisions clearly marked, and honest AI usage log.
+  - Finalized [ARCHITECTURE.md](ARCHITECTURE.md) including:
+    - Single-origin Node.js (`Express` + `ws`) + Vite SPA architecture
+    - Compact `balls` schema with **NO TTL** (~115–170 MB projected compressed on Atlas M0 over 39 days) + `db.stats()` 70% alert
+    - Compliant `AI_COMMENTARY_MODE=every_ball` with adaptive micro-batching (3 live / 10 idle)
+    - Crash/restart transactional consistency (`withTransaction` + startup reconciliation sweep)
+    - Race-condition-safe WebSocket replay (`SYNCING` buffer + dedup-on-drain)
+    - Official API/WS contracts, UI design system ("Broadcast Night Pavilion"), testing matrix, deployment notes, and 100k-fan bottleneck analysis.
+- **Phase 16 — B1 Wicket Push Notifications (`In Progress` — Mocked QA Passed; Real FCM Pending):**
+  - Installed `web-push` in `server/` (`0 vulnerabilities`), generated VAPID keypair directly into gitignored `.env` (private key never printed), documented placeholders in `.env.example`, and added `config.vapid` in `server/src/config/env.js`.
+  - Added `server/src/models/PushSubscription.js` (unique `endpoint` + SHA-256 `endpointHash`) and `server/src/models/PushDeliveryLog.js` (unique `{ matchId, seq }` distributed idempotency + 30-day TTL).
+  - Added `server/src/services/pushService.js` (Node 24 named imports from `web-push`; strict HTTPS + official browser push-service hostname SSRF allowlist; rejects `http://`, `localhost`, `127.0.0.1`, `169.254.169.254`, arbitrary domains, embedded credentials, non-443 ports; `404`/`410` auto-pruning; 5-failure prune; bounded concurrency; non-blocking fire-and-forget dispatch).
+  - Wired `GET /api/push/public-key` (`enabled`, `publicKey` only) in `app.js`, rate-limited (`10/60s`) `POST /api/matches/:id/push/subscribe` & `/unsubscribe` in `routes/matches.js`, and non-blocking `void pushService.notifyWicket(ball, rawMatch)` in `server.js`.
+  - Upgraded `client/public/sw.js` (`CACHE_VERSION = "v2"`) with `push` & `notificationclick` handlers while preserving all existing offline caching & safe `SKIP_WAITING` updates.
+  - Added `client/src/hooks/usePushNotifications.js` (explicit-click permission request only) and accessible Header **Alerts** Bell toggle.
+  - **Playwright QA (`MOCKED` PushManager/Notification + real server API/Atlas; NOT external FCM delivery):** `publicKeyApi` (`enabled: true`, `publicKeyLen: 87`, `privateKeyExposed: false`), `permCallsBeforeClick: 0` → `1`, denied banner verified, `unsupportedBrowser.btnDisabled: true`, `grantedFlow` real subscribe/unsubscribe (`btnPressed: "true"`, `statusShown: true`, `swCacheKeys: ["krikbuzz-shell-v2", "krikbuzz-public-api-v2"]`, `unsubscribed: true`, `offlineDisabled: true`), `serviceWorkerHandlers` all `true`. Screenshot: `qa_push_alerts_desktop_1440.png`.
+  - **Honest status:** Real external FCM push delivery to a live browser tab/closed-tab OS notification is **not yet verified** — keep `B1` marked `In Progress` until confirmed interactively.
+- **Phase 15 — B3 Voice Ask the Match & G2 First-Innings Grounding Fix (`Completed — Mocked Browser QA`):**
+  - **G2 semantic grounding fix:** Updated `server/src/ai/summary.js` (`SUMMARY_SYSTEM_PROMPT` explicitly clarifies innings 1 is NOT match completion; `buildInningsSnapshot` adds `isMatchFinished`, `targetSet`, `matchResult`; `validateSummaryResponse` adds `PREMATURE_RESULT_RE` rejecting premature victory/win/defeat wording on innings 1 while allowing innings-2 results). Added regression coverage in `server/tests/phase12.test.js`.
+  - **Voice Ask the Match:** Added `client/src/hooks/useVoiceAsk.js` (single-utterance `SpeechRecognition`/`webkitSpeechRecognition`, `continuous = false`, `interimResults = true`, optional `speechSynthesis` playback, explicit stop/replay, zero background recording/audio storage, clean unmount/offline cancellation) and integrated accessible microphone button, **Read aloud** toggle, **Stop audio** & **Replay** buttons, live `Listening…` / `Processing…` / `Speaking…` states, and permission/silence/network/unsupported/offline handling into `client/src/components/AskMatch.jsx`.
+  - **Playwright QA (`MOCKED` Speech APIs — NOT real hardware mic test):**
+    - Supported mocked browser: `micInitialEnabled: true`, `listeningState` (`bodyHasListening: true`, `interimVisible: true`, `ariaPressed: "true"`), `continuousFlags: [false]` (`neverContinuous: true`), final transcript populated editable `#ask-input` (`"Who is the top scorer?"`), grounded live `/ask` answer returned, `ttsSpeaking` (`spokenCount: 1`, `speakingBanner: true`), `ttsStopped: true`, error handling verified (`not-allowed`, `no-speech`, `network`), `mobileAskOverflow: false`, `offlineVoice` (`micDisabled`, `inputDisabled`, `askBtnDisabled` all `true`).
+    - Unsupported browser: `micDisabled: true`, `fallbackHintVisible: true`, `textInputEnabled: true`, `textFallbackWorked: true`.
+    - Screenshots: `qa_voice_ask_desktop_1440.png`, `qa_voice_ask_mobile_390.png`.
+    - **Honest verification caveat:** Real hardware microphone capture has **not** been tested yet (requires manual check in desktop/Android Chrome).
+- **Phase 14 — B2 Offline PWA Scorecard & Distributed Commentary Recovery Fix (`Completed` — LIVE PLAYWRIGHT VERIFIED):**
+  - **Distributed commentary recovery fix:** Added transient `cl`/`ce` lease fields to `server/src/models/Ball.js` (`$unset` on `ready`/`unavailable` so completed docs stay compact). Updated `server/src/ai/commentary.js` (`recoverPending` atomically claims via `findOneAndUpdate`) and `server/src/server.js` (`ownerId: redisBridge.instanceId`). Added test in `server/tests/redisBridge.test.js` proving 2 concurrent workers claim disjoint sets (0 duplicates) and reclaim expired leases.
+  - **PWA manifest, icons & service worker:** Added `client/public/manifest.webmanifest`, `client/public/icons/icon.svg`, generated `icon-192.png` (4,684 B), `icon-512.png` (15,499 B), `icon-maskable-512.png` (12,444 B), `client/public/sw.js` (`CACHE_VERSION = "v1"`, strict public-only GET allowlist — never caches JWTs, `Authorization` headers, `/auth/*`, `/predictions*`, `/chat*`, `/ask*`, `/simulate*`, or `/ws`; safe `SKIP_WAITING` update flow), and `Cache-Control: no-cache` headers in `server/src/app.js`.
+  - **Frontend offline support:** Added `client/src/hooks/usePwa.js`, public-only `savePublicScorecard`/`loadPublicScorecard` in `client/src/lib/storage.js`, optional `withMeta` offline header detection in `client/src/lib/api.js`, flaky-Wi-Fi offline detection (2 consecutive WS failures) + auto-reconnect replay in `client/src/hooks/useMatchSocket.js`, `"Offline · Cached"` / `"Offline Snapshot"` badges, update banner, Install button, last-synced timestamp banner, and disabled states for `PredictionsPanel`, `FanChat`, `AskMatch`, and admin `Scoreboard` controls.
+  - **Verified Playwright Results (isolated headless Chrome on `http://localhost:4000`):**
+    - `manifest.webmanifest` (`200`, `application/manifest+json`, `display: standalone`), all 3 PNG icons (`200`, `image/png`), `sw.js` (`Cache-Control: no-cache, no-store, must-revalidate`, `Service-Worker-Allowed: /`).
+    - Security audit: `krikbuzz-public-api-v1` holds **only** `/api/matches/demo`; `noAuthCached`, `noPredictionsCached`, `noChatCached`, `noAskCached`, `localStorageClean` all `true`.
+    - Full offline reload (1440px & 390px): `headerShowsOfflineCached: true`, `scoreboardShowsOfflineSnapshot: true`, `neverShowsLiveSim: true`, `showsLastSyncedBanner: true`, `battingAndBowlingRows: 15`, `askDisabled: true`, `chatDisabled: true`, `mobileOverflow: false`.
+    - Screenshots: `qa_pwa_offline_desktop_1440.png`, `qa_pwa_offline_mobile_390.png`.
+    - Reconnect & replay: `seqBefore: 1434` (`Offline · Cached`) → `seqAfter: 1438` (`Live`, `AI ACTIVE`, `askEnabled: true`, `offlineBannerGone: true`, `replayedMissedBalls: true`).
+    - Safe SW update (`v1 → v2` on isolated test server): `hasWaitingWorker: true`, `updateBannerVisible: true`, clicked **"Refresh to update"** → cleanly reloaded and deleted `v1` caches (`["krikbuzz-shell-v2", "krikbuzz-public-api-v2"]`).
+- **Phase 13 — G1 Redis Pub/Sub Multi-Instance Scalability (`Completed` — LIVE 2-INSTANCE VERIFIED):**
+  - Installed `ioredis` in `server/` (`0 vulnerabilities`).
+  - Added `server/src/ws/redisBridge.js`: disabled cleanly when `REDIS_URL` is blank; separate `pub`/`sub` clients; `psubscribe krikbuzz:match:*`; `origin` echo suppression + bounded `seenIds` (`2,000`) dedup; `ball_bundle` combining `ball` + `match_sync` into 1 `PUBLISH`; exponential reconnect backoff; TLS (`rediss://`); non-crashing publish error handling.
+  - Updated `server/src/config/env.js` (`redisUrl`), `server/src/app.js` (`GET /api/cluster/status`), `server/src/sim/scheduler.js` (`isLeader(matchId)`), `server/src/ai/quotaGuard.js` (`tryAcquireDistributedSlot()` atomic MongoDB RPD + cooldown reservation), `server/src/ai/providers/{gemini,openaiCompat}.js` (switched to `await tryAcquireDistributedSlot(...)`), and `server/src/server.js` (wired `redisBridge` for `ball_bundle`, `commentary`, `chat`, `leaderboard`, `match_state`, `innings_summary`; graceful `redisBridge.close()`).
+  - Added `server/tests/redisBridge.test.js` (4 tests using mock Pub/Sub broker + real `MongoMemoryReplSet`) and `server/src/scripts/verifyRedisCluster.js` (real 2-process verifier on ports `4011` and `4012`).
+  - **Live 2-Instance Verification Results (real MongoDB Atlas + Redis Cloud Free `30 MB / 30 conn / 100 ops/sec`):**
+    - `verifyRedisCluster.js`: **`REAL_TWO_INSTANCE_VERIFIED: true`**, `ACTIVE_SIM_LEADERS: 1`, `INSTANCE_A_SEQS === INSTANCE_B_SEQS` (`1241..1267`), live cross-instance deltas **`30.29 ms`, `31.21 ms`, `33.38 ms`**, zero errors, zero deduped.
+    - Extended probe: `AI_STATUS_MATCH` (exact same 4 hydrated models across both instances), `RECONNECT_REPLAY` on follower (`since=1267` → `1268..1273`, `synced: true`, `hasDupes: false`, `strictlyAscending: true`, `noGaps: true`).
+    - Real Redis Cloud metrics: **`usedMemoryHuman: "2.11M"`** (peak `2.17M` / `30M`), `connectedClients: 5` (4 app + 1 monitor), **`avgCmdsPerSecDuringTest: 2.41`** (`2.4%` of `100 ops/sec`), `evictedKeys: 0`, `PUBSUB NUMPAT: 1`.
+    - Live simulator failover: killed leader `4011` → surviving `4012` acquired lease in **`11,119 ms`** and emitted `1275..1277` with zero dupes (`1274` persisted in Atlas and reconciled cleanly via REST `/balls?since=1273`, illustrating hard-kill mid-publish recovery).
+    - Unreachable-Redis degraded mode (`redis://127.0.0.1:1`): server stayed healthy (`200`), reported `redisConnected: false`, `redisErrors: 2`, and reconciled `[1273..1277]` from Atlas.
+    - Disconnect/reconnect bridge cycle: `BEFORE_DROP_RECEIVED: [1]` → closed & reconnected → `AFTER_RECONNECT_RECEIVED: [1, 2]`.
+    - **Security finding documented:** Redis Cloud Free port `13702` uses plaintext `redis://` (TLS unavailable on default free endpoint); alternatives documented in `ARCHITECTURE.md §5.3`.
+    - **Minor optimization noted:** both instances called `recoverPending("demo", 60)` on simultaneous cold boot (idempotent in DB, protected by `QuotaGuard`, could be restricted to leader later).
+    - All temporary scripts (`set-redis-url.ps1`, `verify-cluster-extended.mjs`) removed.
+- **Phase 12 — Cross-Provider Failover, Persistent `QuotaGuard`, G2 Summary & Atlas Storage Measurement:**
+  - `server/src/models/AiQuotaState.js` + `server/src/ai/quotaGuard.js`: daily UTC RPD counters and active `429`/`503` cooldowns now persist in MongoDB and hydrate on startup (`hydrateQuota()`).
+  - `server/src/ai/providers/openaiCompat.js` + `server/src/ai/adapter.js`: cross-provider Groq/OpenRouter fallback integrated with shared `QuotaGuard`, `Retry-After` handling, and merged `/api/ai/status` quota snapshots.
+  - **G2 AI Innings Summary:** `server/src/models/InningsSummary.js`, `server/src/ai/summary.js`, `client/src/components/InningsSummaryCard.jsx`; exactly 3 grounded highlights with numeric hallucination guard, async non-blocking trigger on `events.inningsEnded`, persisted & returned on `GET /api/matches/:id`.
+  - **CRITICAL BUG CAUGHT & FIXED (Admin `401` root cause):** `config/env.js` previously called `dotenv.config()` even when `NODE_ENV=test`, and `auth.test.js` fell back to `process.env.MONGODB_URI` — so running the test suite wiped `krikbuzz_live.users` on real Atlas! Permanently fixed in both `config/env.js` (skip `.env` when `NODE_ENV=test`) and `auth.test.js` (never fall back to `MONGODB_URI`), re-seeded admin (`seedAdmin.js` also fixed Mongoose `returnDocument: "after"` warning), and verified `POST /api/auth/login` returns **`200 role=admin`** even **after** running all 52 tests.
+  - **Real Atlas storage measurement (`435` balls):** `245 B`/ball data + `311 B`/ball index = `556 B`/ball pre-compaction (`sample_mflix` already dropped → **`511.445 MB` free**). Uncompressed worst-case 38-day projection at `2900ms`: **`599.8 MB`** (>512 MB); steady-state with WiredTiger compression typically ~`250–335 MB` (monitor via `db.stats()` 70% alert!).
+  - **`52/52` server tests passed** (`7.41s`; 50-client WS max `31.26 ms`) + **Vite build succeeded** (`4.35s`).
+  - **Live Groq discovery & verification (2026-12-25):** Discovered active Groq models (`openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, `allam-2-7b`); **real `x-ratelimit-*` headers: `100 RPD` / `8,000 TPM` per model** (`llama-3.1-8b-instant` & `llama-3.3-70b-versatile` absent). Selected `openai/gpt-oss-20b` (fast) / `openai/gpt-oss-120b` (QA), added `reasoning_effort: "low"` + `max_tokens >= 450` in `openaiCompat.js`, verified **genuine Gemini → Groq failover**, restarted live server (`hydratedQuotaDocs=3, fallback=groq`), verified **real live G2 innings summary** (`cycle=3 inn=1`, `163/2 (20.0 ov)`, 3 accurate grounded highlights persisted in Atlas), captured live `AI ACTIVE` screenshot (`qa_live_ai_atlas_1440.png`), passed `52/52` tests & build, and deleted all temp scripts.
+- **Phase 11 — Real MongoDB Atlas & Google AI Studio Free-Tier Integration (LIVE VERIFIED):**
+  - Connected to real MongoDB Atlas M0 (`krikbuzz_live`, `TRANSACTIONS_SUPPORTED: true`); flagged `140.578 MB` unused `sample_mflix` database for optional user cleanup (`371.422 MB` currently free).
+  - Seeded admin account cleanly via `npm run seed:admin`.
+  - Discovered exact live AI Studio model IDs via `/v1beta/models`: `gemma-4-26b-a4b-it`, `gemma-4-31b-it` (both currently returning temporary HTTP `503` high demand spikes), and `gemini-3.5-flash-lite` (`200 OK`, `74` tokens/moderation check).
+  - Added `server/src/ai/quotaGuard.js` (per-model sliding RPM/TPM, UTC RPD, protected P1 reserve, `429`/`503` cooldowns) and multi-model fallback + `thought: true` filtering in `server/src/ai/providers/gemini.js`.
+  - Live verified on `http://localhost:4000`: **`70/72`** recent balls received genuine AI commentary (`0` failed, `0` retries); safe chat **`201`**; abusive chat threat **`422`** (`ABUSE_LEAKED_TO_DB: false`); grounded `Ask` **`200`** (`source: "ai"`, `aiUsed: true`); out-of-scope refusal **`200`** (`scope_guard`); persistence across server restart verified (`cycle=2, lastSeq=350`, `60` pending commentary jobs auto-re-enqueued).
+  - `npm --prefix krikbuzz-live/server test`: **`48 passed, 0 failed, 0 cancelled, 0 skipped`** (`9439.72 ms`; 50-client WS max `49.49 ms`).
+  - Removed all temporary credential & probe scripts (`set-mongo-creds.ps1`, `set-ai-key.ps1`, etc.).
+- **Phase 5 — Fan Chat & AI Features (`M5`, `M6` — mock-tested; live LLM key pending):**
+  - `server/src/models/ChatMessage.js` & `server/src/services/chatService.js`: `GET/POST /api/matches/:id/chat`, server-verified identity (impersonation fields ignored), exact **`5 messages / 10 seconds`** sliding-window rate limit run **before** AI moderation (`429` + `Retry-After`), fail-closed AI moderation (`422` blocked, never persisted/broadcast; `503` on provider failure/invalid JSON), WS live `{ type: "chat" }` broadcast.
+  - Provider-independent AI adapter (`server/src/ai/adapter.js`, `providers/gemini.js`, `providers/openaiCompat.js`, `providers/disabled.js`) using native Node `fetch` + `AbortController` timeouts + optional fallback provider.
+  - Adaptive micro-batch commentary worker (`server/src/ai/commentary.js`): `every_ball` mode, flushes at **3 balls (live)** / **10 balls (idle)**, strict `seq`-keyed JSON validation, non-blocking async delivery, bounded retries + backoff + circuit breaker, startup `recoverPending()` sweep, `GET /api/ai/status` with quota projections (`29,793 balls/day`, `2,980 req/day` idle batched, `89,379 req/30d`, `116,193 req/39d`).
+  - Deterministic stats & grounded Q&A (`server/src/services/statsService.js`, `server/src/ai/ask.js`): `POST /api/matches/:id/ask`, out-of-scope & prompt-injection refusals, numeric hallucination guard (rejects invented numbers), honest `source` / `aiUsed` metadata.
+- **Phase 6 — "Broadcast Night Pavilion" Frontend (`M7` — built & smoke-tested; screenshots pending Chrome debug):**
+  - Modular React + Vite + Tailwind CSS UI (`client/src/lib/`, `client/src/hooks/`, `client/src/components/`): `Header`, `Scoreboard` (with `"Simulated Demo Match"` label & admin-only sim controls), `BallFeed` (honest AI / pending / unavailable commentary badges), `Scorecard` (batting/bowling/extras/FoW), `PredictionsPanel`, `LeaderboardPanel`, `FanChat`, `AskMatch`, `AuthModal`.
+  - `useMatchSocket.js`: REST + WS reconciliation, stale-overwrite guard via `highestSeq`, deduplication by `seq`, gap backfill via REST, in-place async `commentary` patching, jittered exponential backoff, browser `online`/`offline` detection, polite/assertive `aria-live` announcements.
+  - Mobile-first bottom tab bar (`<1024px`) + desktop 2-column broadcast desk (`>=1024px`), keyboard navigation, focus rings, skip link, `tabular-nums`, reduced-motion support.
+- **Phase 2 — Cricket Engine & Persistence (`M2`):**
+  - `server/src/db/withTransaction.js`: real MongoDB multi-document ACID transactions (`snapshot` / `majority`). **Production refuses non-transactional fallback (`503 TRANSACTIONS_REQUIRED` + fail-fast boot check).**
+  - Compact `Match` & `Ball` schemas (**NO TTL index**; short keys + aliases + single unique `{ m: 1, s: 1 }` + partial pending `{ cs: 1, t: 1 }`).
+  - Pure deterministic T20 scoring engine (`server/src/sim/teams.js`, `server/src/sim/engine.js`): legal deliveries, wides, no-balls, wickets (`run_out` not credited to bowler), strike rotation, bowler rotation, innings transitions, chase wins, ties, batting-first wins, and cycle restarts preserving `lastSeq`.
+  - `MatchScheduler` (`server/src/sim/scheduler.js`): in-process serialization mutex, 10s Mongo lease, startup crash-recovery reconciliation sweep, `2900ms` auto-tick, and `db.stats()` 70% Atlas M0 alert.
+  - Endpoints: `GET /api/matches`, `GET /api/matches/:id`, `GET /api/matches/:id/balls?since=<seq>` (ordered, paginated), and admin-only `POST /api/matches/:id/simulate` (`401`/`403`/`200`).
+- **Phase 3 — Real-Time WebSocket & Replay (`M3`):**
+  - Native `ws` hub at exact `/ws?matchId=<id>&since=<seq>` (`server/src/ws/hub.js`, `server/src/ws/protocol.js`).
+  - Race-condition-safe replay: register in `SYNCING` *before* DB query, buffer live balls during replay, deduplicate by `seq` & promote synchronously to `LIVE`.
+  - Pre-serialized single-stringify broadcasts, `25s` ping/pong heartbeat, `1 MB` backpressure protection, `1000`-item sync-buffer guard, explicit `?since=N` full ordered replay vs omitted `since` snapshot + last 24 balls.
+  - Reusable `server/src/scripts/loadTestWs.js` for benchmarking local or deployed `wss://` endpoints.
+- **Phase 4 — Predictions & Leaderboard (`M4`):**
+  - `Prediction` & `LeaderboardEntry` models with unique DB index `{ matchId, cycle, userId, innings, over }`.
+  - Endpoints: `POST /api/matches/:id/predictions`, `GET /api/matches/:id/predictions/me`, `GET /api/matches/:id/leaderboard` (cumulative default + optional `?cycle=<n>`).
+  - Server-authoritative locking on ball 1 of over `k` (even wides/no-balls) + transaction write-conflict protection against concurrent late submissions.
+  - Scoring: `10` exact, `3` symmetric adjacent bucket (explicitly documented assumption), `0` otherwise; idempotent atomic `open|locked -> scored` transition before `$inc`; live `leaderboard` WS broadcasts; unstarted overs voided on early innings end.
+- **Phase 1 — Foundation & Authentication (`M1` core):**
+  - Root, `server/`, and `client/` ES module project scaffolding.
+  - Essential dependencies installed and audited (**0 vulnerabilities** in both `server` and `client`, including upgrading `bcrypt` to `^6.0.0` and `mongoose` to `^9.13.6` to patch legacy `tar@6` and critical MongoDB driver advisories).
+  - Validated environment loader (`server/src/config/env.js`) with fail-fast `JWT_SECRET` enforcement.
+  - MongoDB connection manager (`server/src/db/connection.js`) with replica-set transaction detection (`supportsTransactions()`), graceful disconnect, and health reporting.
+  - `User` model (`email` unique/lowercase, `passwordHash` `select: false`, `name`, `role` enum `["fan", "admin"]`).
+  - Security & validation middleware: `helmet`, strict allowlist signup/login validation, recursive NoSQL/prototype-pollution key guard (`$`, `.`, `__proto__`, `constructor`, `prototype`), strict Bearer JWT verification with live DB user lookup, `requireRole`, sliding-window rate limiter (`429` + `Retry-After`), and uniform error JSON handler (no stack trace leaks).
+  - Exact API contracts implemented:
+    - `GET /api/health` → `200 { "status": "ok" }` (`503` when DB disconnected)
+    - `POST /api/auth/signup` `{ email, password, name }` → `201 { token, user }` (forces `role: "fan"`, ignores client `role`, `409` duplicate)
+    - `POST /api/auth/login` `{ email, password }` → `200 { token, user }` (timing-equalized dummy hash, generic `401`)
+    - `GET /api/auth/me` → `200 { user }` (Bearer JWT required)
+  - Idempotent env-driven admin seed script (`server/src/scripts/seedAdmin.js`).
+  - Minimal React + Vite + Tailwind CSS shell (`Broadcast Night Pavilion` theme tokens) performing a real `GET /api/health` check (no fake match data).
+
+---
+
+## 2. Files Created & Modified
+
+### Root
+- `PROJECT_RULES.md` (created & updated)
+- `ARCHITECTURE.md` (created & revised)
+- `DEVELOPMENT_PROGRESS.md` (this file)
+- `package.json`
+- `.env.example`
+- `.gitignore`
+
+### Backend (`server/`)
+- `server/package.json` (and `server/package-lock.json`)
+- `server/src/app.js`
+- `server/src/server.js`
+- `server/src/config/env.js`
+- `server/src/utils/errors.js`
+- `server/src/db/connection.js`
+- `server/src/models/User.js`
+- `server/src/middleware/validate.js`
+- `server/src/middleware/auth.js`
+- `server/src/middleware/requireRole.js`
+- `server/src/middleware/rateLimit.js`
+- `server/src/middleware/errorHandler.js`
+- `server/src/services/authService.js`
+- `server/src/routes/health.js`
+- `server/src/routes/auth.js`
+- `server/src/scripts/seedAdmin.js`
+- `server/tests/auth.test.js`
+- `server/tests/validation.test.js`
+
+### Frontend (`client/`)
+- `client/package.json` (and `client/package-lock.json`)
+- `client/index.html`
+- `client/vite.config.js`
+- `client/tailwind.config.js`
+- `client/postcss.config.js`
+- `client/src/index.css`
+- `client/src/main.jsx`
+- `client/src/App.jsx`
+
+---
+
+## 3. Actual Test & Build Results
+
+- **Server automated test suite** (`npm --prefix krikbuzz-live/server test`, Node 24 `node --test` + **`MongoMemoryReplSet` real ACID transactions**):
+  - **Result (2026-12-25, Phase 16):** **`61 passed, 0 failed, 0 cancelled, 0 skipped`** (`12221.79 ms`, 11 suites). Includes 4 new `pushNotifications.test.js` tests (SSRF, public-key safety, distributed idempotency + `410` pruning, `429` rate limit).
+  - **50-Client WS Fan-Out Benchmark (`websocket.test.js`):** **`p50 = 24.74 ms` · `p95 = 56.93 ms` · `max = 57.51 ms`**.
+  - **Frontend production build (2026-12-25, Phase 16):** Succeeded in `5.61 s` (`dist/index.html 1.23 kB`, CSS `22.36 kB`, JS `226.45 kB`).
+  - **Phase 5 AI tests note:** used clearly labeled **`mock_test_provider`**. Real provider verification awaits live `AI_API_KEY`.
+- **Frontend production build** (`npm --prefix krikbuzz-live/client run build`):
+  - **Result:** Succeeded in `1.73 s` (`dist/index.html 0.82 kB`, CSS `21.24 kB`, JS `205.44 kB`, gzip `60.76 kB`).
+- **Targeted Playwright Regression (`pw-regression.mjs` on `http://127.0.0.1:4123`):**
+  - `aiOffPillVisible: true`, `indefiniteGeneratingCount: 0`, `chatDisabledBanner: true` (after catching & fixing missing `aiStatus` prop on desktop `FanChat`), `restCallsDuringLiveTicks: 0`, `heroOvers: "7.1"`, `cardOvers: "7.1"`, `scorecardInLockstep: true`.
+  - Screenshots: `qa_regression_desktop_1440.png`, `qa_regression_feed_1440.png`.
+- **Previous full Playwright QA (1440px / 768px / 390px):**
+  - Zero horizontal overflow across all 3 viewports, live WS tick, signup→logout→login (`AuthModal` reset fix), prediction lock, leaderboard empty-state CTA, Ask stats + World Cup refusal, fail-closed `503` chat, reduced motion & a11y landmarks all verified.
+- **Validation-only run (no DB):** `4 passed, 0 failed` (`78.28 ms`).
+- **Frontend production build** (`npm --prefix krikbuzz-live/client run build`):
+  - **Result:** Succeeded in `1.69 s` (`dist/index.html 0.82 kB`, CSS `7.71 kB`, JS `145.98 kB`).
+- **Security audit:**
+  - `server`: `npm audit --omit=dev` → **`0 vulnerabilities`** (after upgrading `bcrypt@^6.0.0` & `mongoose@^9.13.6`).
+  - `client`: `npm install` → **`0 vulnerabilities`**.
+
+---
+
+## 4. Known Bugs, Environment Notes & Open Items
+
+- **No known code bugs in Phase 1.**
+- **Sandbox note:** Running `mongodb-memory-server` tests inside the restricted shell fails with `EPERM` reading `C:\Users\ashok\package.json`; running outside the sandbox passes cleanly (14/14).
+- **Local MongoDB:** `C:\Program Files\MongoDB\Server\8.2` contains `data/` and `log/`, but `bin\mongod.exe` is missing — use a free **MongoDB Atlas M0** URI for live dev and production.
+- **Intentionally unbuilt:** `POST /api/matches/:id/simulate` is **not** stubbed yet (no fake functionality). Real implementation & admin RBAC test happen in Phase 2.
+- **Live seed untested:** `server/src/scripts/seedAdmin.js` has not yet been executed against a real `.env` / MongoDB Atlas URI.
+- **Uncommitted work:** No `git commit` or `git push` performed yet.
+- **Decisions to keep in mind (`ARCHITECTURE.md §15`):** Prediction `"next one"` symmetric rule, 1-indexed overs (`1–20`), partial final over scoring, cumulative leaderboard across `demo` restarts, simple extras without free-hit, `/ask` auth policy, LLM provider key/budget (`every_ball`), Atlas M0 URI, and always-on hosting choice (Render Starter / Railway / Oracle Always Free).
+
+---
+
+## 5. Required Environment Variables (No Secret Values)
+
+Copy `.env.example` to `.env` (gitignored) and populate:
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `NODE_ENV` | Yes (`development` / `production`) | Runtime mode; enables strict checks in production |
+| `PORT` | Yes (default `4000`) | HTTP + WebSocket listen port |
+| `CLIENT_ORIGIN` | Dev / split-origin only | Comma-separated allowed CORS origins (`http://localhost:5173` in dev; blank in same-origin prod) |
+| `MONGODB_URI` | Yes (live server) | MongoDB Atlas M0 `mongodb+srv://...` connection string (supports ACID transactions) |
+| `JWT_SECRET` | Yes (≥32 chars) | Secret key for HS256 JWT signing/verification |
+| `JWT_EXPIRES_IN` | Optional (default `7d`) | JWT expiry duration |
+| `ADMIN_EMAIL` | Only for `seed:admin` | Initial admin email address |
+| `ADMIN_PASSWORD` | Only for `seed:admin` (≥12 chars) | Initial admin password |
+| `ADMIN_NAME` | Only for `seed:admin` | Display name for seeded admin |
+| `DEMO_MATCH_INTERVAL_MS` | Phase 2 (default `2900`) | Target delay between `demo` balls (≤3000ms) |
+| `AI_PROVIDER` | Phase 5 (`gemini` \| `groq` \| `openrouter` \| `openai_compat` \| `disabled`) | Active LLM provider |
+| `AI_API_KEY` | Phase 5 | Server-side API key for chosen LLM provider |
+| `AI_MODEL_FAST` | Phase 5 | Low-latency model for commentary & moderation |
+| `AI_MODEL_QA` | Phase 5 | Model for Ask the Match & innings summary |
+| `AI_BASE_URL` | Optional (Phase 5) | Custom OpenAI-compatible base URL |
+| `AI_COMMENTARY_MODE` | Phase 5 (default `every_ball`) | Enforces M6 commentary for every ball |
+| `AI_FALLBACK_PROVIDER` | Optional (Phase 5) | Secondary provider on `429`/`5xx` |
+| `AI_FALLBACK_API_KEY` | Optional (Phase 5) | API key for secondary provider |
+| `AI_FALLBACK_MODEL` | Optional (Phase 5) | Model name for secondary provider |
+| `REDIS_URL` | Optional (Phase 7 / G1) | Redis URL for 2-instance WS pub/sub scaling |
+
+---
+
+## 6. Production Deployment Readiness Checklist (Phase 8 — Before Dec 27)
+
+1. **Choose always-on host** (Render Starter ~\$7/mo, Railway Hobby ~\$5/mo, or Oracle Cloud Always Free VM \$0/mo). Avoid hosts that sleep on idle.
+2. **Set production env vars securely on host** (never commit `.env`):
+   - `NODE_ENV=production`, `PORT=4000`, `TRUST_PROXY=1`
+   - `MONGODB_URI` (Atlas M0 URI; **leave `DNS_SERVERS` unset on Linux cloud!**)
+   - `JWT_SECRET` (strong ≥32 char random string, non-placeholder)
+   - `DEMO_MATCH_INTERVAL_MS=2900` (or `3000` to save ~38k balls/38d on M0)
+   - `AI_PROVIDER=gemini`, `AI_API_KEY`, `AI_MODEL_FAST`, `AI_MODEL_QA`, `AI_FALLBACK_MODELS`, `AI_FALLBACK_PROVIDER=groq`, `AI_FALLBACK_API_KEY`, `AI_FALLBACK_MODEL_FAST`, `AI_FALLBACK_MODEL_QA`, `AI_COMMENTARY_MODE=every_ball`
+   - `REDIS_URL` (prefer private loopback / TLS-enabled `rediss://` / internal network Redis in production; avoid plaintext public `redis://` if possible)
+   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (real contact `mailto:` address)
+3. **Seed admin account** once via `npm --prefix server run seed:admin` against production Atlas.
+4. **Verify live public HTTPS/WSS URL:**
+   - `GET /api/health` → `200 { "status": "ok" }`
+   - `GET /api/cluster/status` & `GET /api/ai/status` & `GET /api/push/public-key`
+   - Run `node server/src/scripts/loadTestWs.js --url wss://<host>/ws --match demo --clients 50 --balls 5`
+   - Confirm mobile/desktop PWA install prompt, **real external wicket push notification**, and **real hardware microphone Voice Ask** over HTTPS.
+5. **Atlas & uptime monitoring through Jan 31:**
+   - Watch `db.stats()` 70% alert (consider archiving old cycles or upgrading storage only if needed and approved).
+   - Monitor free-tier AI quota exhaustion during prolonged Gemma `503` spikes.
+6. **Git approval:** Obtain explicit user approval before any `git commit` or `git push`.
+
+## 7. Pending Tasks (Roadmap)
+
+- **Phase 5 — AI Adapter, Micro-Batch Commentary (`M6`), Chat Rate Limit & Moderation (`M5`), Grounded Ask (`M6`)** ← **Next**
+- **Phase 6 — "Broadcast Night Pavilion" Mobile-First UI & Browser QA (`M7`)**
+- **Phase 7 — Optional Upgrades (`G2` Innings Summary, `G1` Redis Pub/Sub, Bonus `B1`–`B3`)**
+- **Phase 8 — Production Always-On Deployment, Live Contract/Load Verification & Walkthrough Prep**
+
+---
+
+## 7. Next Implementation Task (Resume Here Tomorrow)
+
+Start **Phase 2 — T20 Engine, Compact Persistence, Crash Recovery & Always-Live `demo` Simulator (`M2`)**:
+1. Create `server/src/db/withTransaction.js` (uses ACID multi-document transactions when `supportsTransactions()` is true; documented standalone write-ahead fallback otherwise).
+2. Create compact models: `server/src/models/Match.js` (authoritative state, `cycle`, `lastSeq`, `appliedSeq`, `teams` player lookup map, `simLease`) and `server/src/models/Ball.js` (short keys with Mongoose aliases, **NO TTL**, unique `{ m: 1, s: 1 }`, partial pending index `{ cs: 1, t: 1 }`).
+3. Create pure deterministic simulation engine: `server/src/sim/teams.js` and `server/src/sim/engine.js` (legal deliveries, `wide`, `no_ball`, wickets, strike & bowler rotation, innings transition, chase termination, match completion, auto-restart incrementing `cycle` while **never resetting `lastSeq`**).
+4. Create `server/src/sim/scheduler.js` (in-process mutex `withMatchLock`, 10s Mongo lease, startup reconciliation sweep, `2900ms` loop, `db.stats()` 70% storage alert).
+5. Create `server/src/services/matchService.js` + `server/src/ws/protocol.js` (ball hydration from `matches.teams`) + routes:
+   - `GET /api/matches`
+   - `GET /api/matches/:id`
+   - `GET /api/matches/:id/balls?since=<seq>` (ordered asc, `limit=500` max `1000`, `hasMore`, `nextSince`)
+   - `POST /api/matches/:id/simulate` (**admin-only**, `requireAuth` + `requireRole("admin")`, empty `{}` triggers 1 ball through `withMatchLock`)
+6. Wire routes & scheduler startup/shutdown into `app.js` and `server.js` (disabled cleanly when `NODE_ENV=test` unless started explicitly by tests).
+7. Write and run automated unit + integration tests: cricket scoring edge cases, sequence persistence across restarts & cycles, replay pagination/order, admin RBAC on the real `POST /simulate` endpoint (`401`/`403`/`200`), and crash-recovery reconciliation.
