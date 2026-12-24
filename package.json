@@ -1,0 +1,17 @@
+{
+  "name": "krikbuzz-live",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server run start",
+    "test": "npm --prefix server test",
+    "seed:admin": "npm --prefix server run seed:admin"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
