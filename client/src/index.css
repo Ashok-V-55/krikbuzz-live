@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: "Inter", system-ui, sans-serif;
+    background-color: #0b0f14;
+    color: #f4f1ea;
+    min-height: 100vh;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes flash-four {
+  0% { background-color: rgba(16, 185, 129, 0.22); }
+  100% { background-color: transparent; }
+}
+@keyframes flash-six {
+  0% { background-color: rgba(245, 158, 11, 0.24); }
+  100% { background-color: transparent; }
+}
+@keyframes flash-wicket {
+  0% { background-color: rgba(225, 29, 72, 0.26); }
+  100% { background-color: transparent; }
+}
+
+.animate-flash-4 {
+  animation: flash-four 1.6s ease-out;
+}
+.animate-flash-6 {
+  animation: flash-six 1.8s ease-out;
+}
+.animate-flash-W {
+  animation: flash-wicket 2.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .animate-flash-4,
+  .animate-flash-6,
+  .animate-flash-W {
+    animation: none !important;
+  }
+}
