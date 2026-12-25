@@ -4,9 +4,9 @@ import { hydrateBall } from "../ws/protocol.js";
 import { parseStrictJson } from "./jsonParse.js";
 
 const COMMENTARY_SYSTEM_PROMPT = `You are a concise cricket TV commentator writing ONE crisp line of ball-by-ball commentary per delivery.
-Input is a JSON array of delivery records.
+Input is a JSON array of compact delivery records (seq, ov=over, e=eventCode, rb=runsOffBat, xt=extraType, ex=extraRuns, w=isWicket, wt=wicketType, bat=batter, bowl=bowler, sc=scoreAfter "R/W").
 RULES:
-- Use ONLY the facts in each delivery object (batterName, bowlerName, overLabel, eventCode, runsOffBat, extraType, isWicket, wicketType, scoreAfter).
+- Use ONLY the facts in each delivery object.
 - Do NOT invent shot locations, ball speeds, stadium weather, crowd counts, or career stats.
 - Keep each line 8 to 20 words, natural and energetic.
 - Respond ONLY with a JSON object in this exact shape:
@@ -39,13 +39,14 @@ export class CommentaryWorker {
     aiAdapter,
     getViewerCount = () => 0,
     onCommentary = null,
-    liveBatchSize = 3,
+    onStatusChange = null,
+    liveBatchSize = 6,
     idleBatchSize = 10,
-    liveMaxWaitMs = 4000,
-    idleMaxWaitMs = 20_000,
+    liveMaxWaitMs = 18_000,
+    idleMaxWaitMs = 30_000,
     maxRetries = 3,
     circuitThreshold = 5,
-    circuitCooldownMs = 30_000,
+    circuitCooldownMs = 20_000,
     intervalMs = 2900,
     mode = "every_ball",
     ownerId = `worker-${process.pid}`,
@@ -54,6 +55,7 @@ export class CommentaryWorker {
     this.aiAdapter = aiAdapter;
     this.getViewerCount = getViewerCount;
     this.onCommentary = onCommentary;
+    this.onStatusChange = onStatusChange;
     this.liveBatchSize = liveBatchSize;
     this.idleBatchSize = idleBatchSize;
     this.liveMaxWaitMs = liveMaxWaitMs;
@@ -72,6 +74,7 @@ export class CommentaryWorker {
     this._stopped = false;
     this._consecutiveFailures = 0;
     this._circuitOpenUntil = 0;
+    this._wasCircuitOpen = false;
 
     this.stats = {
       enqueued: 0,
@@ -87,21 +90,34 @@ export class CommentaryWorker {
   }
 
   getQuotaProjection() {
-    const ballsPerDay = Math.round(86_400_000 / Math.max(500, this.intervalMs));
+    const safeInterval = Math.max(500, this.intervalMs);
+    const ballsPerDay = Math.round(86_400_000 / safeInterval);
     const ballsPerMonth30 = ballsPerDay * 30;
     const ballsPerWindow38 = ballsPerDay * 38;
-    const reqPerDayIdle = Math.ceil(ballsPerDay / this.idleBatchSize);
-    const reqPerDayLive = Math.ceil(ballsPerDay / this.liveBatchSize);
-    // Conservative token estimate per idle batch of 10 balls: ~1,380 input + ~240 output
-    const estInputTokensPerDayIdle = reqPerDayIdle * 1380;
+    // Account for actual maxWait timer so projection never underestimates live request volume
+    const maxBallsPerLiveWindow = Math.max(1, Math.floor(this.liveMaxWaitMs / safeInterval) + 1);
+    const effectiveLiveBatch = Math.min(this.liveBatchSize, maxBallsPerLiveWindow);
+    const maxBallsPerIdleWindow = Math.max(1, Math.floor(this.idleMaxWaitMs / safeInterval) + 1);
+    const effectiveIdleBatch = Math.min(this.idleBatchSize, maxBallsPerIdleWindow);
+
+    const reqPerDayIdle = Math.ceil(ballsPerDay / effectiveIdleBatch);
+    const reqPerDayLive = Math.ceil(ballsPerDay / effectiveLiveBatch);
+    // Conservative token estimate per compact idle batch of 10 balls: ~920 input + ~240 output
+    const estInputTokensPerDayIdle = reqPerDayIdle * 920;
     const estOutputTokensPerDayIdle = reqPerDayIdle * 240;
     return {
       intervalMs: this.intervalMs,
       ballsPerDay,
+      configuredLiveBatchSize: this.liveBatchSize,
+      effectiveLiveBatchSize: effectiveLiveBatch,
+      liveMaxWaitMs: this.liveMaxWaitMs,
+      configuredIdleBatchSize: this.idleBatchSize,
+      effectiveIdleBatchSize: effectiveIdleBatch,
+      idleMaxWaitMs: this.idleMaxWaitMs,
       estimatedRequestsPerDayIdleBatched: reqPerDayIdle,
       estimatedRequestsPerDayLiveBatched: reqPerDayLive,
-      estimatedRequestsPerMonth30IdleBatched: Math.ceil(ballsPerMonth30 / this.idleBatchSize),
-      estimatedRequestsPer38DaysIdleBatched: Math.ceil(ballsPerWindow38 / this.idleBatchSize),
+      estimatedRequestsPerMonth30IdleBatched: Math.ceil(ballsPerMonth30 / effectiveIdleBatch),
+      estimatedRequestsPer38DaysIdleBatched: Math.ceil(ballsPerWindow38 / effectiveIdleBatch),
       estimatedInputTokensPerDayIdle: estInputTokensPerDayIdle,
       estimatedOutputTokensPerDayIdle: estOutputTokensPerDayIdle,
       estimatedTotalTokens38DaysIdle:
@@ -206,14 +222,20 @@ export class CommentaryWorker {
         clearTimeout(this._flushTimer);
         this._flushTimer = null;
       }
-      setImmediate(() => this.flushOnce());
+      setImmediate(() => {
+        this.flushOnce().catch((err) => {
+          console.error("[ai] Commentary flush error:", err?.message || err);
+        });
+      });
       return;
     }
 
     if (!this._flushTimer) {
       this._flushTimer = setTimeout(() => {
         this._flushTimer = null;
-        this.flushOnce();
+        this.flushOnce().catch((err) => {
+          console.error("[ai] Commentary flush error:", err?.message || err);
+        });
       }, maxWait);
       this._flushTimer.unref?.();
     }
@@ -249,7 +271,18 @@ export class CommentaryWorker {
           ready.push([key, entry]);
         }
       }
-      if (ready.length === 0) return;
+      if (ready.length === 0) {
+        let soonest = Infinity;
+        for (const entry of this._pending.values()) {
+          if (entry.nextRetryAt > now && entry.nextRetryAt < soonest) {
+            soonest = entry.nextRetryAt;
+          }
+        }
+        if (Number.isFinite(soonest)) {
+          this._scheduleRetryTimer(Math.max(500, soonest - now + 100));
+        }
+        return;
+      }
 
       const matchId = ready[0][1].ball.matchId;
       const maxBatch = this.getViewerCount(matchId) > 0 ? this.liveBatchSize : this.idleBatchSize;
@@ -258,10 +291,31 @@ export class CommentaryWorker {
 
       this.stats.batchesSent += 1;
 
-      const promptPayload = batch.map(([, e]) => e.ball);
+      const promptPayload = batch.map(([, e]) => {
+        const b = e.ball;
+        const compact = {
+          seq: b.seq,
+          ov: b.overLabel,
+          e: b.eventCode,
+          rb: b.runsOffBat,
+          bat: b.batterName,
+          bowl: b.bowlerName,
+          sc: b.scoreAfter ? `${b.scoreAfter.runs}/${b.scoreAfter.wickets}` : undefined,
+        };
+        if (b.extraType) {
+          compact.xt = b.extraType;
+          compact.ex = b.extraRuns;
+        }
+        if (b.isWicket) {
+          compact.w = true;
+          if (b.wicketType) compact.wt = b.wicketType;
+        }
+        return compact;
+      });
       let validatedMap = new Map();
       let providerName = null;
       let modelName = null;
+      let rateLimitWaitMs = 0;
 
       try {
         const res = await this.aiAdapter.generateText({
@@ -269,7 +323,7 @@ export class CommentaryWorker {
           priority: "p3",
           systemPrompt: COMMENTARY_SYSTEM_PROMPT,
           userPrompt: JSON.stringify(promptPayload),
-          maxTokens: Math.min(900, 90 * batch.length + 80),
+          maxTokens: Math.min(900, 65 * batch.length + 80),
           temperature: 0.4,
           jsonMode: true,
           timeoutMs: 10_000,
@@ -279,35 +333,50 @@ export class CommentaryWorker {
         validatedMap = validateBatchResponse(res.text, expectedSeqs);
         if (validatedMap.size > 0) {
           this._consecutiveFailures = 0;
+          this._setCircuitState(false);
         } else {
           this._recordFailure();
         }
-      } catch {
-        this._recordFailure();
+      } catch (err) {
+        // Local RPM/TPM pacing waits should pause briefly, NOT open a global circuit breaker
+        if (err?.code === "AI_RATE_LIMITED") {
+          rateLimitWaitMs = Math.max(2000, Math.min(15_000, err.waitMs || 5000));
+        } else {
+          this._recordFailure();
+        }
       }
 
       for (const [key, entry] of batch) {
         if (this._stopped) break;
         const line = validatedMap.get(entry.ball.seq);
         if (line) {
+          try {
+            await Ball.updateOne(
+              { m: entry.ball.matchId, s: entry.ball.seq },
+              {
+                $set: {
+                  cm: line,
+                  cs: "ready",
+                  cp: providerName,
+                  md: modelName,
+                },
+                $unset: {
+                  cl: "",
+                  ce: "",
+                },
+              }
+            );
+          } catch (err) {
+            // Transient DB blip must NEVER crash the live server process; retry later.
+            entry.attempts += 1;
+            entry.nextRetryAt = Date.now() + 5_000;
+            this.stats.retries += 1;
+            console.error("[ai] Commentary DB write failed (will retry):", err?.message || err);
+            continue;
+          }
+
           this._pending.delete(key);
           this.stats.completed += 1;
-
-          await Ball.updateOne(
-            { m: entry.ball.matchId, s: entry.ball.seq },
-            {
-              $set: {
-                cm: line,
-                cs: "ready",
-                cp: providerName,
-                md: modelName,
-              },
-              $unset: {
-                cl: "",
-                ce: "",
-              },
-            }
-          );
 
           if (this.onCommentary) {
             this.onCommentary({
@@ -321,18 +390,25 @@ export class CommentaryWorker {
               commentaryModel: modelName,
             });
           }
+        } else if (rateLimitWaitMs > 0) {
+          // Local RPM/TPM pacing wait: do NOT burn retry budget or mark ball unavailable
+          entry.nextRetryAt = Date.now() + rateLimitWaitMs;
         } else {
           entry.attempts += 1;
           if (entry.attempts >= this.maxRetries) {
             this._pending.delete(key);
             this.stats.failed += 1;
-            await Ball.updateOne(
-              { m: entry.ball.matchId, s: entry.ball.seq, cs: "pending" },
-              {
-                $set: { cs: "unavailable" },
-                $unset: { cl: "", ce: "" },
-              }
-            );
+            try {
+              await Ball.updateOne(
+                { m: entry.ball.matchId, s: entry.ball.seq, cs: "pending" },
+                {
+                  $set: { cs: "unavailable" },
+                  $unset: { cl: "", ce: "" },
+                }
+              );
+            } catch (err) {
+              console.error("[ai] Failed to mark commentary unavailable:", err?.message || err);
+            }
             if (this.onCommentary) {
               this.onCommentary({
                 type: "commentary",
@@ -358,11 +434,26 @@ export class CommentaryWorker {
     }
   }
 
+  _setCircuitState(isOpen) {
+    if (this._wasCircuitOpen === isOpen) return;
+    this._wasCircuitOpen = isOpen;
+    if (this.onStatusChange) {
+      this.onStatusChange({
+        type: "ai_status",
+        matchId: "demo",
+        provider: this.aiAdapter?.providerName || "disabled",
+        configured: Boolean(this.aiAdapter?.isConfigured),
+        circuitOpen: isOpen,
+      });
+    }
+  }
+
   _recordFailure() {
     this._consecutiveFailures += 1;
     if (this._consecutiveFailures >= this.circuitThreshold) {
       this._circuitOpenUntil = Date.now() + this.circuitCooldownMs;
       this._consecutiveFailures = 0;
+      this._setCircuitState(true);
     }
   }
 
@@ -370,7 +461,9 @@ export class CommentaryWorker {
     if (this._flushTimer) return;
     this._flushTimer = setTimeout(() => {
       this._flushTimer = null;
-      this.flushOnce();
+      this.flushOnce().catch((err) => {
+        console.error("[ai] Commentary retry flush error:", err?.message || err);
+      });
     }, Math.max(200, delayMs));
     this._flushTimer.unref?.();
   }

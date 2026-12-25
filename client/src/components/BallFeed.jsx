@@ -1,4 +1,9 @@
-import { describeBallOutcome, formatTime, getEventChipStyle } from "../lib/format.js";
+import {
+  buildDeterministicBallFallback,
+  describeBallOutcome,
+  formatTime,
+  getEventChipStyle,
+} from "../lib/format.js";
 
 export function BallFeed({ balls, loading, freshEventSeq = null, aiStatus = null }) {
   if (loading) {
@@ -102,17 +107,44 @@ export function BallFeed({ balls, loading, freshEventSeq = null, aiStatus = null
                       </p>
                     </>
                   ) : ball.commentaryStatus === "unavailable" ? (
-                    <span className="text-[11px] italic text-pavilion-muted">
-                      AI commentary unavailable (retries exhausted).
-                    </span>
+                    <>
+                      <span
+                        className="mt-0.5 shrink-0 rounded border border-pavilion-border bg-pavilion-elevated px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-pavilion-muted"
+                        title="Non-AI deterministic fallback from stored ball data"
+                      >
+                        Fallback
+                      </span>
+                      <p className="text-xs leading-relaxed text-pavilion-muted">
+                        {buildDeterministicBallFallback(ball)}
+                      </p>
+                    </>
                   ) : aiStatus?.configured === false ? (
-                    <span className="text-[11px] italic text-pavilion-muted">
-                      AI commentary offline — provider not configured.
-                    </span>
+                    <>
+                      <span
+                        className="mt-0.5 shrink-0 rounded border border-pavilion-border bg-pavilion-elevated px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-pavilion-muted"
+                        title="Non-AI deterministic fallback — AI provider not configured"
+                      >
+                        Fallback
+                      </span>
+                      <p className="text-xs leading-relaxed text-pavilion-muted">
+                        {buildDeterministicBallFallback(ball)}
+                      </p>
+                    </>
                   ) : aiStatus?.circuitOpen ? (
-                    <span className="text-[11px] italic text-pavilion-amber">
-                      AI commentary paused — provider cooling down.
-                    </span>
+                    <>
+                      <span
+                        className="mt-0.5 shrink-0 rounded border border-pavilion-amber/40 bg-pavilion-amber/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-pavilion-amber"
+                        title="Non-AI deterministic fallback — AI provider cooling down; real AI commentary will resume automatically"
+                      >
+                        Fallback
+                      </span>
+                      <p className="text-xs leading-relaxed text-pavilion-muted">
+                        {buildDeterministicBallFallback(ball)}{" "}
+                        <span className="text-[10px] italic text-pavilion-amber">
+                          (AI cooling down)
+                        </span>
+                      </p>
+                    </>
                   ) : (
                     <span className="text-[11px] italic text-pavilion-muted">
                       Generating AI commentary…

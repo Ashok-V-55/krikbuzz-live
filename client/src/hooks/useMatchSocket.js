@@ -443,6 +443,15 @@ export function useMatchSocket(matchId = "demo") {
           return;
         }
 
+        if (msg.type === "ai_status") {
+          setAiStatus({
+            provider: msg.provider || "disabled",
+            configured: Boolean(msg.configured),
+            circuitOpen: Boolean(msg.circuitOpen),
+          });
+          return;
+        }
+
         if (msg.type === "match_sync" && msg.match) {
           // Sequence-aware lockstep update for hero scoreboard + detailed scorecard (zero REST polling!)
           const incomingSeq = Number.isInteger(msg.seq) ? msg.seq : msg.match.lastSeq ?? 0;
@@ -568,8 +577,15 @@ export function useMatchSocket(matchId = "demo") {
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
 
+    const aiStatusPoll = setInterval(() => {
+      if (mountedRef.current && navigator.onLine) {
+        refreshAiStatus();
+      }
+    }, 15_000);
+
     return () => {
       mountedRef.current = false;
+      clearInterval(aiStatusPoll);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);

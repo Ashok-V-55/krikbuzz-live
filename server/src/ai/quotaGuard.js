@@ -73,15 +73,11 @@ export class QuotaGuard {
 
   _persistOutcome(model, day, { status, cooldownUntil }) {
     if (!this._canPersist()) return;
-    const update = { lastStatus: status };
+    const setFields = { lastStatus: status };
     if (cooldownUntil !== undefined) {
-      update.cooldownUntil = cooldownUntil > 0 ? new Date(cooldownUntil) : null;
+      setFields.cooldownUntil = cooldownUntil > 0 ? new Date(cooldownUntil) : null;
     }
-    AiQuotaState.updateOne(
-      { model, day },
-      { $set: update },
-      { upsert: true }
-    ).catch(() => {});
+    AiQuotaState.updateOne({ model, day }, { $set: setFields }, { upsert: true }).catch(() => {});
   }
 
   _getBucket(model, now = Date.now()) {
@@ -226,8 +222,9 @@ export class QuotaGuard {
       b.cooldownUntil = now + wait;
       this._persistOutcome(model, b.day, { status, cooldownUntil: b.cooldownUntil });
     } else if (status === 503 || status >= 500) {
-      const wait = Math.max(20_000, Math.min(180_000, retryAfterMs || 90_000));
+      const wait = Math.max(15_000, Math.min(120_000, retryAfterMs || 35_000));
       b.cooldownUntil = now + wait;
+      // Keep dayCount conservative (no refund) so timed-out or provider-counted 5xx never underestimate usage
       this._persistOutcome(model, b.day, { status, cooldownUntil: b.cooldownUntil });
     } else if (status === 200) {
       b.cooldownUntil = 0;

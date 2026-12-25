@@ -64,6 +64,7 @@ async function start() {
     mode: config.ai.commentaryMode,
     ownerId: redisBridge.instanceId,
     onCommentary: (event) => emitEvent(event.matchId, event),
+    onStatusChange: (event) => emitEvent(event.matchId, event),
   });
 
   const app = createApp({

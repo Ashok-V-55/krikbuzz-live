@@ -34,6 +34,40 @@ export function describeBallOutcome(ball) {
   return `${ball.runsOffBat} run${ball.runsOffBat === 1 ? "" : "s"} · ${ball.batterName}`;
 }
 
+/**
+ * Deterministic NON-AI fallback commentary built strictly from stored ball facts.
+ * Always clearly labeled as non-AI fallback in the UI — never disguised as AI.
+ */
+export function buildDeterministicBallFallback(ball) {
+  const score = ball.scoreAfter
+    ? `${ball.scoreAfter.runs}/${ball.scoreAfter.wickets}`
+    : "";
+  const ov = ball.overLabel ? ` (${ball.overLabel} ov)` : "";
+
+  if (ball.isWicket) {
+    const kind = ball.wicketType ? ball.wicketType.replace(/_/g, " ") : "out";
+    return `${ball.batterName} dismissed (${kind}) by ${ball.bowlerName}${score ? ` — ${score}${ov}` : ""}.`;
+  }
+  if (ball.extraType === "wide") {
+    return `Wide ball from ${ball.bowlerName}; ${ball.totalRuns} extra run${ball.totalRuns === 1 ? "" : "s"} added${score ? ` (${score})` : ""}.`;
+  }
+  if (ball.extraType === "no_ball") {
+    return ball.runsOffBat > 0
+      ? `No ball from ${ball.bowlerName}; ${ball.batterName} scores ${ball.runsOffBat} off the bat (${ball.totalRuns} total)${score ? ` — ${score}` : ""}.`
+      : `No ball from ${ball.bowlerName}; ${ball.totalRuns} extra run${ball.totalRuns === 1 ? "" : "s"} added${score ? ` (${score})` : ""}.`;
+  }
+  if (ball.runsOffBat === 6) {
+    return `Six by ${ball.batterName} off ${ball.bowlerName}${score ? ` — score moves to ${score}${ov}` : ""}.`;
+  }
+  if (ball.runsOffBat === 4) {
+    return `Four runs for ${ball.batterName} off ${ball.bowlerName}${score ? ` — score now ${score}${ov}` : ""}.`;
+  }
+  if (ball.runsOffBat === 0) {
+    return `Dot ball; ${ball.bowlerName} keeps ${ball.batterName} scoreless${score ? ` at ${score}${ov}` : ""}.`;
+  }
+  return `${ball.batterName} takes ${ball.runsOffBat} run${ball.runsOffBat === 1 ? "" : "s"} off ${ball.bowlerName}${score ? ` — ${score}${ov}` : ""}.`;
+}
+
 export function getEventChipStyle(eventCode) {
   const code = String(eventCode || "").toUpperCase();
   if (code === "W") {
