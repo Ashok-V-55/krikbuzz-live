@@ -1,9 +1,14 @@
 # Krikbuzz Live — Development Progress
 
-> **Last updated:** 2026-12-25 (18:33 IST)  
-> **Session status:** **Final pre-push verification complete (`65/65` tests, Vite build, secret scan, clean `main` tree)!** Ready to push to `https://github.com/Ashok-V-55/krikbuzz-live.git` upon user approval.  
-> **Git status:** Uncommitted working tree on branch `master` (awaiting user approval before any commit/push).  
-> **Target completion:** Before Saturday, **December 26, 2026** (submission deadline **December 27, 2026**; operational uptime through **January 31, 2027**).
+> **Last updated:** 2026-12-25
+>
+> **Live URL:** [https://krikbuzz-live-xaiu.onrender.com](https://krikbuzz-live-xaiu.onrender.com) (`Render Free` · `MongoDB Atlas M0` · `Redis Cloud Free` · `UptimeRobot` 5-min monitoring)
+>
+> **Session status:** **Deployed & verified (`65/65` automated tests, public WSS `p50 20.21ms` / `max 222.77ms`, `60/60` normal ball intervals `<3000ms`)!**
+>
+> **Git status:** Branch `main` synced with `origin/main` (`https://github.com/Ashok-V-55/krikbuzz-live.git`); final documentation update committed on top of application commit `5322b9f`.
+>
+> **Submission deadline:** **December 27, 2026**; operational uptime target through **January 31, 2027**.
 
 ---
 
@@ -13,11 +18,23 @@
   - Finalized [PROJECT_RULES.md](PROJECT_RULES.md) with cleaned-up workflow rules, full requirement tracker (`M1`–`M7`, `G1`–`G2`, `B1`–`B3`), ADR log with superseded decisions clearly marked, and honest AI usage log.
   - Finalized [ARCHITECTURE.md](ARCHITECTURE.md) including:
     - Single-origin Node.js (`Express` + `ws`) + Vite SPA architecture
-    - Compact `balls` schema with **NO TTL** (~115–170 MB projected compressed on Atlas M0 over 39 days) + `db.stats()` 70% alert
-    - Compliant `AI_COMMENTARY_MODE=every_ball` with adaptive micro-batching (3 live / 10 idle)
+    - Compact `balls` schema with **NO TTL** (**`~298–308 MB`** projected compressed on Atlas M0 through Jan 31, 2027 at Render `1300ms` setting) + `db.stats()` 70% alert
+    - Compliant `AI_COMMENTARY_MODE=every_ball` with adaptive micro-batching (`6 live / 10 idle`, `18s / 30s` max wait)
     - Crash/restart transactional consistency (`withTransaction` + startup reconciliation sweep)
     - Race-condition-safe WebSocket replay (`SYNCING` buffer + dedup-on-drain)
     - Official API/WS contracts, UI design system ("Broadcast Night Pavilion"), testing matrix, deployment notes, and 100k-fan bottleneck analysis.
+- **Production Deployment, Monitoring & Final Verification (`Completed` — `https://krikbuzz-live-xaiu.onrender.com`):**
+  - Pushed final UI polish commit `5322b9f` (`polish(ui): improve commentary status presentation`) to `origin/main` — subtle `Match commentary:` label, removed repetitive `(AI cooling down)`, single subtle notice banner above the ball feed when AI is unavailable, genuine `AI` badge retained strictly for AI-generated commentary.
+  - Deployed on **Render Free** (`NODE_ENV=production`, `TRUST_PROXY=1`, `DEMO_MATCH_INTERVAL_MS=1300`), **MongoDB Atlas M0**, and **Redis Cloud Free**; **UptimeRobot** monitoring enabled at **5-minute intervals**.
+  - Verified live public HTTPS/WSS health (`200 { "status": "ok" }`), Redis (`connected: true`, `isSimLeader: true`, `errors: 0`), security headers (`HSTS`, explicit `CSP`, `nosniff`, `SAMEORIGIN`), auth/RBAC, predictions (`201` + dup `409`), chat (`201` safe + `422` abusive), grounded Ask (`200` + refusal), replay `?since=3630` (zero gaps/dupes), and Playwright desktop/mobile offline checks (`0` overflow, `0` failed requests).
+  - **50-client public WSS benchmark:** 50/50 synced; live fan-out spreads **`p50: 20.21ms`**, **`max: 222.77ms`** (well under `1,000ms`).
+  - **Final 60-interval WSS cadence benchmark (`DEMO_MATCH_INTERVAL_MS=1300` confirmed via `/api/ai/status`):** `61` balls (`seq 4314→4374`), **`avg: 2544.3ms`**, **`max: 2792ms`**, **`60/60` normal intervals below `3000ms`**, **zero** sequence gaps, **zero** duplicates, **zero** scoreboard mismatches. (Prior run captured an intentional **`~18s`** innings break transition.)
+  - **Atlas M0 storage projection through Jan 31, 2027:** **`~298–308 MB`** total (~`58–60%` of `512 MB` free tier, ~`204–214 MB` headroom), based on measured `238.6 B/ball` compressed.
+  - **Manual user verification updates:**
+    - **Voice Ask (`B3`):** Voice recognition and text-to-speech **manually verified on Google Chrome** *(Brave speech recognition compatibility limitation documented)*.
+    - **Offline PWA (`B2`):** PWA installation and offline functionality **manually confirmed by the user**.
+    - **Wicket Push (`B1`):** Configured with VAPID keys, SSRF host allowlist, and `{ matchId, seq }` idempotency; **actual external notification delivery remains manually unverified**.
+  - **Honest production limitations documented:** Render Free idle sleep (mitigated, not eliminated, by 5-min UptimeRobot ping), intermittent AI commentary (free-tier `503` spikes/caps), Brave speech recognition compatibility, plaintext `redis://` transport on Redis Cloud Free, intentional `~18s` innings breaks, and no guaranteed future latency or uptime.
 - **Post-2028a38 Manual QA & Pre-Push Fixes (`Completed`):**
   - **`AuthModal` live-tick reset bug fixed** (`client/src/components/AuthModal.jsx`, `client/src/App.jsx`): split `useEffect` so mode/error reset only on `[open]` and `Escape` uses a ref; memoized `openAuth`/`closeAuth` with `useCallback`. Verified live against `http://localhost:4000` across multiple `2.9s` ticks (`signupStayedOpenAcrossLiveTicks: true`, `loginStayedOpenAcrossLiveTicks: true`, `Escape` close & reopen reset).
   - **Manual placeholder update verified:** `placeholder="Enter your name"` in `AuthModal.jsx` (confirmed live in headless Chrome).
@@ -29,9 +46,9 @@
     - Compacted per-ball commentary prompt keys (~40% fewer input tokens).
     - Kept `QuotaGuard` `dayCount` **conservative** (removed `503` refund that risked underestimating provider-counted requests or going negative in DB); shortened upstream `503` cooldown from `90s` → `35s`; kept `AI_RATE_LIMITED` pacing waits from tripping the circuit breaker; added retry timer when `ready.length === 0`.
     - Emitted real-time `{ type: "ai_status" }` WS event on circuit open/close + 15s sync while online.
-    - Added clearly labeled non-AI deterministic **`FALLBACK`** commentary in `BallFeed.jsx` during cooldowns/outages (auto-swaps back to real **`AI`** badge on recovery).
+    - Added clearly labeled non-AI deterministic commentary in `BallFeed.jsx` during cooldowns/outages (subsequently polished in `5322b9f` to a subtle `Match commentary:` label + one banner above the feed; auto-swaps back to real **`AI`** badge on recovery).
   - **New regression suite** (`server/tests/prePushRegression.test.js`): 4 tests covering effective batch-size math (`18s → 6`, `6s → 3`), conservative no-refund `503` accounting, `AI_RATE_LIMITED` non-tripping, and deterministic fallback accuracy.
-- **Phase 16 — B1 Wicket Push Notifications (`In Progress` — Mocked QA Passed; Real FCM Pending):**
+- **Phase 16 — B1 Wicket Push Notifications (`Configured` — Mocked QA Passed; External Delivery Unverified):**
   - Installed `web-push` in `server/` (`0 vulnerabilities`), generated VAPID keypair directly into gitignored `.env` (private key never printed), documented placeholders in `.env.example`, and added `config.vapid` in `server/src/config/env.js`.
   - Added `server/src/models/PushSubscription.js` (unique `endpoint` + SHA-256 `endpointHash`) and `server/src/models/PushDeliveryLog.js` (unique `{ matchId, seq }` distributed idempotency + 30-day TTL).
   - Added `server/src/services/pushService.js` (Node 24 named imports from `web-push`; strict HTTPS + official browser push-service hostname SSRF allowlist; rejects `http://`, `localhost`, `127.0.0.1`, `169.254.169.254`, arbitrary domains, embedded credentials, non-443 ports; `404`/`410` auto-pruning; 5-failure prune; bounded concurrency; non-blocking fire-and-forget dispatch).
@@ -40,15 +57,15 @@
   - Added `client/src/hooks/usePushNotifications.js` (explicit-click permission request only) and accessible Header **Alerts** Bell toggle.
   - **Playwright QA (`MOCKED` PushManager/Notification + real server API/Atlas; NOT external FCM delivery):** `publicKeyApi` (`enabled: true`, `publicKeyLen: 87`, `privateKeyExposed: false`), `permCallsBeforeClick: 0` → `1`, denied banner verified, `unsupportedBrowser.btnDisabled: true`, `grantedFlow` real subscribe/unsubscribe (`btnPressed: "true"`, `statusShown: true`, `swCacheKeys: ["krikbuzz-shell-v2", "krikbuzz-public-api-v2"]`, `unsubscribed: true`, `offlineDisabled: true`), `serviceWorkerHandlers` all `true`. Screenshot: `qa_push_alerts_desktop_1440.png`.
   - **Honest status:** Real external FCM push delivery to a live browser tab/closed-tab OS notification is **not yet verified** — keep `B1` marked `In Progress` until confirmed interactively.
-- **Phase 15 — B3 Voice Ask the Match & G2 First-Innings Grounding Fix (`Completed — Mocked Browser QA`):**
+- **Phase 15 — B3 Voice Ask the Match & G2 First-Innings Grounding Fix (`Completed` — Manually Verified on Chrome):**
   - **G2 semantic grounding fix:** Updated `server/src/ai/summary.js` (`SUMMARY_SYSTEM_PROMPT` explicitly clarifies innings 1 is NOT match completion; `buildInningsSnapshot` adds `isMatchFinished`, `targetSet`, `matchResult`; `validateSummaryResponse` adds `PREMATURE_RESULT_RE` rejecting premature victory/win/defeat wording on innings 1 while allowing innings-2 results). Added regression coverage in `server/tests/phase12.test.js`.
   - **Voice Ask the Match:** Added `client/src/hooks/useVoiceAsk.js` (single-utterance `SpeechRecognition`/`webkitSpeechRecognition`, `continuous = false`, `interimResults = true`, optional `speechSynthesis` playback, explicit stop/replay, zero background recording/audio storage, clean unmount/offline cancellation) and integrated accessible microphone button, **Read aloud** toggle, **Stop audio** & **Replay** buttons, live `Listening…` / `Processing…` / `Speaking…` states, and permission/silence/network/unsupported/offline handling into `client/src/components/AskMatch.jsx`.
   - **Playwright QA (`MOCKED` Speech APIs — NOT real hardware mic test):**
     - Supported mocked browser: `micInitialEnabled: true`, `listeningState` (`bodyHasListening: true`, `interimVisible: true`, `ariaPressed: "true"`), `continuousFlags: [false]` (`neverContinuous: true`), final transcript populated editable `#ask-input` (`"Who is the top scorer?"`), grounded live `/ask` answer returned, `ttsSpeaking` (`spokenCount: 1`, `speakingBanner: true`), `ttsStopped: true`, error handling verified (`not-allowed`, `no-speech`, `network`), `mobileAskOverflow: false`, `offlineVoice` (`micDisabled`, `inputDisabled`, `askBtnDisabled` all `true`).
     - Unsupported browser: `micDisabled: true`, `fallbackHintVisible: true`, `textInputEnabled: true`, `textFallbackWorked: true`.
     - Screenshots: `qa_voice_ask_desktop_1440.png`, `qa_voice_ask_mobile_390.png`.
-    - **Honest verification caveat:** Real hardware microphone capture has **not** been tested yet (requires manual check in desktop/Android Chrome).
-- **Phase 14 — B2 Offline PWA Scorecard & Distributed Commentary Recovery Fix (`Completed` — LIVE PLAYWRIGHT VERIFIED):**
+    - **Manual verification update (2026-12-25):** Voice recognition (STT) and text-to-speech (TTS) subsequently **manually verified on Google Chrome**; Brave privacy defaults may block Web Speech recognition.
+- **Phase 14 — B2 Offline PWA Scorecard & Distributed Commentary Recovery Fix (`Completed` — Playwright & User Confirmed):**
   - **Distributed commentary recovery fix:** Added transient `cl`/`ce` lease fields to `server/src/models/Ball.js` (`$unset` on `ready`/`unavailable` so completed docs stay compact). Updated `server/src/ai/commentary.js` (`recoverPending` atomically claims via `findOneAndUpdate`) and `server/src/server.js` (`ownerId: redisBridge.instanceId`). Added test in `server/tests/redisBridge.test.js` proving 2 concurrent workers claim disjoint sets (0 duplicates) and reclaim expired leases.
   - **PWA manifest, icons & service worker:** Added `client/public/manifest.webmanifest`, `client/public/icons/icon.svg`, generated `icon-192.png` (4,684 B), `icon-512.png` (15,499 B), `icon-maskable-512.png` (12,444 B), `client/public/sw.js` (`CACHE_VERSION = "v1"`, strict public-only GET allowlist — never caches JWTs, `Authorization` headers, `/auth/*`, `/predictions*`, `/chat*`, `/ask*`, `/simulate*`, or `/ws`; safe `SKIP_WAITING` update flow), and `Cache-Control: no-cache` headers in `server/src/app.js`.
   - **Frontend offline support:** Added `client/src/hooks/usePwa.js`, public-only `savePublicScorecard`/`loadPublicScorecard` in `client/src/lib/storage.js`, optional `withMeta` offline header detection in `client/src/lib/api.js`, flaky-Wi-Fi offline detection (2 consecutive WS failures) + auto-reconnect replay in `client/src/hooks/useMatchSocket.js`, `"Offline · Cached"` / `"Offline Snapshot"` badges, update banner, Install button, last-synced timestamp banner, and disabled states for `PredictionsPanel`, `FanChat`, `AskMatch`, and admin `Scoreboard` controls.
@@ -197,15 +214,18 @@
 
 ---
 
-## 4. Known Bugs, Environment Notes & Open Items
+## 4. Known Issues, Limitations & Operational Notes
 
-- **No known code bugs in Phase 1.**
-- **Sandbox note:** Running `mongodb-memory-server` tests inside the restricted shell fails with `EPERM` reading `C:\Users\ashok\package.json`; running outside the sandbox passes cleanly (14/14).
-- **Local MongoDB:** `C:\Program Files\MongoDB\Server\8.2` contains `data/` and `log/`, but `bin\mongod.exe` is missing — use a free **MongoDB Atlas M0** URI for live dev and production.
-- **Intentionally unbuilt:** `POST /api/matches/:id/simulate` is **not** stubbed yet (no fake functionality). Real implementation & admin RBAC test happen in Phase 2.
-- **Live seed untested:** `server/src/scripts/seedAdmin.js` has not yet been executed against a real `.env` / MongoDB Atlas URI.
-- **Uncommitted work:** No `git commit` or `git push` performed yet.
-- **Decisions to keep in mind (`ARCHITECTURE.md §15`):** Prediction `"next one"` symmetric rule, 1-indexed overs (`1–20`), partial final over scoring, cumulative leaderboard across `demo` restarts, simple extras without free-hit, `/ask` auth policy, LLM provider key/budget (`every_ball`), Atlas M0 URI, and always-on hosting choice (Render Starter / Railway / Oracle Always Free).
+- **Render Free idle sleep:** Free Web Service can spin down after ~15 min idle. **UptimeRobot** 5-minute monitoring is enabled, though cold starts/restarts remain possible.
+- **Intermittent AI commentary:** Free-tier Google `503` spikes and daily caps on fallbacks can pause AI commentary temporarily; deterministic `Match commentary:` entries appear until AI resumes.
+- **Brave speech recognition compatibility:** Voice Ask (`B3`) is manually verified on **Google Chrome**, but Brave privacy defaults may block Web Speech API recognition. Text input always works.
+- **Plaintext Redis transport:** Redis Cloud Free port `13702` uses plaintext `redis://` (no JWTs/passwords are published on Pub/Sub); upgrade to loopback/VPC or TLS `rediss://` for strict production security.
+- **Intentional innings breaks:** `~18s` pause between innings 1 and 2 (and match cycles) for summary readability.
+- **No guaranteed future latency or uptime:** Shared free-tier hosting offers no SLA; future delivery intervals and uptime are not guaranteed.
+- **External push delivery (`B1`):** Configured and passed mocked/API tests, but real external OS push notification delivery remains manually unverified.
+- **Sandbox note:** Running `mongodb-memory-server` tests inside the restricted Windows shell fails with `EPERM` reading `C:\Users\ashok\package.json`; running outside the sandbox passes cleanly (`65/65`).
+- **Local MongoDB:** `C:\Program Files\MongoDB\Server\8.2` lacks `bin\mongod.exe`; live dev and production use **MongoDB Atlas M0**.
+- **Historical snapshots note:** Section 2/3 below retain earlier Phase 1–16 milestone notes for auditability; current authoritative production state is summarized at the top of this document and in [README.md](README.md).
 
 ---
 
@@ -216,70 +236,46 @@ Copy `.env.example` to `.env` (gitignored) and populate:
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `NODE_ENV` | Yes (`development` / `production`) | Runtime mode; enables strict checks in production |
-| `PORT` | Yes (default `4000`) | HTTP + WebSocket listen port |
+| `PORT` | Yes (default `4000`; auto-assigned on Render) | HTTP + WebSocket listen port |
+| `TRUST_PROXY` | Prod (`1`) | Reverse-proxy hop count for accurate rate-limit IPs |
 | `CLIENT_ORIGIN` | Dev / split-origin only | Comma-separated allowed CORS origins (`http://localhost:5173` in dev; blank in same-origin prod) |
 | `MONGODB_URI` | Yes (live server) | MongoDB Atlas M0 `mongodb+srv://...` connection string (supports ACID transactions) |
+| `DNS_SERVERS` | Local Windows only | Optional workaround for local DNS SRV stubs; **leave unset in cloud hosting** |
 | `JWT_SECRET` | Yes (≥32 chars) | Secret key for HS256 JWT signing/verification |
 | `JWT_EXPIRES_IN` | Optional (default `7d`) | JWT expiry duration |
+| `BCRYPT_ROUNDS` | Optional (default `10`) | Password hashing cost factor (`4..15`) |
 | `ADMIN_EMAIL` | Only for `seed:admin` | Initial admin email address |
 | `ADMIN_PASSWORD` | Only for `seed:admin` (≥12 chars) | Initial admin password |
 | `ADMIN_NAME` | Only for `seed:admin` | Display name for seeded admin |
-| `DEMO_MATCH_INTERVAL_MS` | Phase 2 (default `2900`) | Target delay between `demo` balls (≤3000ms) |
-| `AI_PROVIDER` | Phase 5 (`gemini` \| `groq` \| `openrouter` \| `openai_compat` \| `disabled`) | Active LLM provider |
-| `AI_API_KEY` | Phase 5 | Server-side API key for chosen LLM provider |
-| `AI_MODEL_FAST` | Phase 5 | Low-latency model for commentary & moderation |
-| `AI_MODEL_QA` | Phase 5 | Model for Ask the Match & innings summary |
-| `AI_BASE_URL` | Optional (Phase 5) | Custom OpenAI-compatible base URL |
-| `AI_COMMENTARY_MODE` | Phase 5 (default `every_ball`) | Enforces M6 commentary for every ball |
-| `AI_FALLBACK_PROVIDER` | Optional (Phase 5) | Secondary provider on `429`/`5xx` |
-| `AI_FALLBACK_API_KEY` | Optional (Phase 5) | API key for secondary provider |
-| `AI_FALLBACK_MODEL` | Optional (Phase 5) | Model name for secondary provider |
-| `REDIS_URL` | Optional (Phase 7 / G1) | Redis URL for 2-instance WS pub/sub scaling |
+| `DEMO_MATCH_INTERVAL_MS` | Optional (default `2900`; Render `1300`) | Target delay between `demo` balls (`200..3000ms`) |
+| `AI_PROVIDER` | Optional (`gemini` \| `groq` \| `openrouter` \| `openai_compat` \| `disabled`) | Active LLM provider |
+| `AI_API_KEY` | If AI enabled | Server-side API key for chosen LLM provider |
+| `AI_MODEL_FAST` | If AI enabled | Low-latency model for commentary & moderation |
+| `AI_MODEL_QA` | If AI enabled | Model for Ask the Match & innings summary |
+| `AI_BASE_URL` | Optional | Custom OpenAI-compatible base URL |
+| `AI_COMMENTARY_MODE` | Optional (default `every_ball`) | Enforces M6 commentary for every ball |
+| `AI_FALLBACK_MODELS` | Optional | Same-provider comma-separated fallback model IDs |
+| `AI_FALLBACK_PROVIDER` | Optional | Secondary provider on `429`/`5xx`/timeout |
+| `AI_FALLBACK_API_KEY` | Optional | API key for secondary provider |
+| `AI_FALLBACK_MODEL` / `AI_FALLBACK_MODEL_FAST` / `AI_FALLBACK_MODEL_QA` | Optional | Model overrides for secondary provider |
+| `REDIS_URL` | Optional (G1) | Redis URL for multi-instance WS pub/sub scaling |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Optional (B1) | Web Push VAPID keys for wicket notifications |
 
 ---
 
-## 6. Production Deployment Readiness Checklist (Phase 8 — Before Dec 27)
+## 6. Production Deployment Status (Completed)
 
-1. **Choose always-on host** (Render Starter ~\$7/mo, Railway Hobby ~\$5/mo, or Oracle Cloud Always Free VM \$0/mo). Avoid hosts that sleep on idle.
-2. **Set production env vars securely on host** (never commit `.env`):
-   - `NODE_ENV=production`, `PORT=4000`, `TRUST_PROXY=1`
-   - `MONGODB_URI` (Atlas M0 URI; **leave `DNS_SERVERS` unset on Linux cloud!**)
-   - `JWT_SECRET` (strong ≥32 char random string, non-placeholder)
-   - `DEMO_MATCH_INTERVAL_MS=2900` (or `3000` to save ~38k balls/38d on M0)
-   - `AI_PROVIDER=gemini`, `AI_API_KEY`, `AI_MODEL_FAST`, `AI_MODEL_QA`, `AI_FALLBACK_MODELS`, `AI_FALLBACK_PROVIDER=groq`, `AI_FALLBACK_API_KEY`, `AI_FALLBACK_MODEL_FAST`, `AI_FALLBACK_MODEL_QA`, `AI_COMMENTARY_MODE=every_ball`
-   - `REDIS_URL` (prefer private loopback / TLS-enabled `rediss://` / internal network Redis in production; avoid plaintext public `redis://` if possible)
-   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (real contact `mailto:` address)
-3. **Seed admin account** once via `npm --prefix server run seed:admin` against production Atlas.
-4. **Verify live public HTTPS/WSS URL:**
-   - `GET /api/health` → `200 { "status": "ok" }`
-   - `GET /api/cluster/status` & `GET /api/ai/status` & `GET /api/push/public-key`
-   - Run `node server/src/scripts/loadTestWs.js --url wss://<host>/ws --match demo --clients 50 --balls 5`
-   - Confirm mobile/desktop PWA install prompt, **real external wicket push notification**, and **real hardware microphone Voice Ask** over HTTPS.
-5. **Atlas & uptime monitoring through Jan 31:**
-   - Watch `db.stats()` 70% alert (consider archiving old cycles or upgrading storage only if needed and approved).
-   - Monitor free-tier AI quota exhaustion during prolonged Gemma `503` spikes.
-6. **Git approval:** Obtain explicit user approval before any `git commit` or `git push`.
-
-## 7. Pending Tasks (Roadmap)
-
-- **Phase 5 — AI Adapter, Micro-Batch Commentary (`M6`), Chat Rate Limit & Moderation (`M5`), Grounded Ask (`M6`)** ← **Next**
-- **Phase 6 — "Broadcast Night Pavilion" Mobile-First UI & Browser QA (`M7`)**
-- **Phase 7 — Optional Upgrades (`G2` Innings Summary, `G1` Redis Pub/Sub, Bonus `B1`–`B3`)**
-- **Phase 8 — Production Always-On Deployment, Live Contract/Load Verification & Walkthrough Prep**
+1. **Hosting:** Deployed on **Render Free** (`https://krikbuzz-live-xaiu.onrender.com`) with **MongoDB Atlas M0** and **Redis Cloud Free**.
+2. **Monitoring:** **UptimeRobot** configured at **5-minute intervals**.
+3. **Production env vars:** Configured directly on Render (`NODE_ENV=production`, `TRUST_PROXY=1`, `DEMO_MATCH_INTERVAL_MS=1300`, `DNS_SERVERS` unset, MongoDB, Redis, Gemini, Groq, JWT, VAPID). Temporary `.env.render` deleted after verification.
+4. **Live verification passed:** `/api/health` (`200`), Redis (`connected: true`, `isSimLeader: true`, `errors: 0`), 50-client public WSS (`p50: 20.21ms`, `max: 222.77ms`), 60-interval cadence (`avg: 2544.3ms`, `max: 2792ms`, `60/60 < 3000ms`), zero gaps/dupes/mismatches, Playwright offline PWA check, user-confirmed PWA install/offline, Chrome-verified Voice STT/TTS.
+5. **Remaining manual check:** Confirm real external OS push notification delivery for wicket alerts (`B1`).
+6. **Ongoing monitoring through Jan 31, 2027:** Watch Atlas M0 `db.stats()` 70% threshold (`~298–308 MB` projected of `512 MB`), AI free-tier availability, and UptimeRobot uptime logs.
 
 ---
 
-## 7. Next Implementation Task (Resume Here Tomorrow)
+## 7. Submission Readiness Summary
 
-Start **Phase 2 — T20 Engine, Compact Persistence, Crash Recovery & Always-Live `demo` Simulator (`M2`)**:
-1. Create `server/src/db/withTransaction.js` (uses ACID multi-document transactions when `supportsTransactions()` is true; documented standalone write-ahead fallback otherwise).
-2. Create compact models: `server/src/models/Match.js` (authoritative state, `cycle`, `lastSeq`, `appliedSeq`, `teams` player lookup map, `simLease`) and `server/src/models/Ball.js` (short keys with Mongoose aliases, **NO TTL**, unique `{ m: 1, s: 1 }`, partial pending index `{ cs: 1, t: 1 }`).
-3. Create pure deterministic simulation engine: `server/src/sim/teams.js` and `server/src/sim/engine.js` (legal deliveries, `wide`, `no_ball`, wickets, strike & bowler rotation, innings transition, chase termination, match completion, auto-restart incrementing `cycle` while **never resetting `lastSeq`**).
-4. Create `server/src/sim/scheduler.js` (in-process mutex `withMatchLock`, 10s Mongo lease, startup reconciliation sweep, `2900ms` loop, `db.stats()` 70% storage alert).
-5. Create `server/src/services/matchService.js` + `server/src/ws/protocol.js` (ball hydration from `matches.teams`) + routes:
-   - `GET /api/matches`
-   - `GET /api/matches/:id`
-   - `GET /api/matches/:id/balls?since=<seq>` (ordered asc, `limit=500` max `1000`, `hasMore`, `nextSince`)
-   - `POST /api/matches/:id/simulate` (**admin-only**, `requireAuth` + `requireRole("admin")`, empty `{}` triggers 1 ball through `withMatchLock`)
-6. Wire routes & scheduler startup/shutdown into `app.js` and `server.js` (disabled cleanly when `NODE_ENV=test` unless started explicitly by tests).
-7. Write and run automated unit + integration tests: cricket scoring edge cases, sequence persistence across restarts & cycles, replay pagination/order, admin RBAC on the real `POST /simulate` endpoint (`401`/`403`/`200`), and crash-recovery reconciliation.
+- **Code & Git:** Application code at `5322b9f` (`https://github.com/Ashok-V-55/krikbuzz-live.git`); no application code changed during this final documentation pass.
+- **Documentation:** `README.md`, `ARCHITECTURE.md`, and `DEVELOPMENT_PROGRESS.md` updated with exact production verification results, fixed Markdown tables, verified links/setup commands, and honest limitations.
+- **Submission status:** Ready for competition submission.
