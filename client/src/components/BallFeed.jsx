@@ -27,8 +27,20 @@ export function BallFeed({ balls, loading, freshEventSeq = null, aiStatus = null
     );
   }
 
+  const aiUnavailable = aiStatus?.configured === false || Boolean(aiStatus?.circuitOpen);
+
   return (
-    <ul className="divide-y divide-pavilion-border" aria-label="Ball by ball commentary">
+    <div>
+      {aiUnavailable && (
+        <div
+          className="border-b border-pavilion-border bg-pavilion-elevated/35 px-4 py-2 text-[11px] text-pavilion-muted"
+          role="status"
+          aria-live="polite"
+        >
+          Live match commentary continues. AI insights will resume when available.
+        </div>
+      )}
+      <ul className="divide-y divide-pavilion-border" aria-label="Ball by ball commentary">
       {balls.map((ball, idx) => {
         const showOverHeader =
           idx === 0 ||
@@ -92,7 +104,7 @@ export function BallFeed({ balls, loading, freshEventSeq = null, aiStatus = null
                   </div>
                 </div>
 
-                {/* Honest commentary status — never disguises templates or spins indefinitely */}
+                {/* Honest commentary attribution — AI badge ONLY for genuine AI-generated lines */}
                 <div className="mt-1.5 flex items-start gap-1.5">
                   {ball.commentaryStatus === "ready" && ball.commentary ? (
                     <>
@@ -106,45 +118,16 @@ export function BallFeed({ balls, loading, freshEventSeq = null, aiStatus = null
                         {ball.commentary}
                       </p>
                     </>
-                  ) : ball.commentaryStatus === "unavailable" ? (
-                    <>
-                      <span
-                        className="mt-0.5 shrink-0 rounded border border-pavilion-border bg-pavilion-elevated px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-pavilion-muted"
-                        title="Non-AI deterministic fallback from stored ball data"
-                      >
-                        Fallback
+                  ) : ball.commentaryStatus === "unavailable" || aiUnavailable ? (
+                    <p
+                      className="text-xs leading-relaxed text-pavilion-muted"
+                      title="Match commentary from recorded ball data (non-AI)"
+                    >
+                      <span className="mr-1.5 text-[10px] font-medium text-pavilion-muted/80">
+                        Match commentary:
                       </span>
-                      <p className="text-xs leading-relaxed text-pavilion-muted">
-                        {buildDeterministicBallFallback(ball)}
-                      </p>
-                    </>
-                  ) : aiStatus?.configured === false ? (
-                    <>
-                      <span
-                        className="mt-0.5 shrink-0 rounded border border-pavilion-border bg-pavilion-elevated px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-pavilion-muted"
-                        title="Non-AI deterministic fallback — AI provider not configured"
-                      >
-                        Fallback
-                      </span>
-                      <p className="text-xs leading-relaxed text-pavilion-muted">
-                        {buildDeterministicBallFallback(ball)}
-                      </p>
-                    </>
-                  ) : aiStatus?.circuitOpen ? (
-                    <>
-                      <span
-                        className="mt-0.5 shrink-0 rounded border border-pavilion-amber/40 bg-pavilion-amber/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-pavilion-amber"
-                        title="Non-AI deterministic fallback — AI provider cooling down; real AI commentary will resume automatically"
-                      >
-                        Fallback
-                      </span>
-                      <p className="text-xs leading-relaxed text-pavilion-muted">
-                        {buildDeterministicBallFallback(ball)}{" "}
-                        <span className="text-[10px] italic text-pavilion-amber">
-                          (AI cooling down)
-                        </span>
-                      </p>
-                    </>
+                      {buildDeterministicBallFallback(ball)}
+                    </p>
                   ) : (
                     <span className="text-[11px] italic text-pavilion-muted">
                       Generating AI commentary…
@@ -156,6 +139,7 @@ export function BallFeed({ balls, loading, freshEventSeq = null, aiStatus = null
           </li>
         );
       })}
-    </ul>
+      </ul>
+    </div>
   );
 }
