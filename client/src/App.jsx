@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { AskMatch } from "./components/AskMatch.jsx";
 import { AuthModal } from "./components/AuthModal.jsx";
 import { BallFeed } from "./components/BallFeed.jsx";
@@ -52,6 +52,8 @@ export default function App() {
 
   const push = usePushNotifications({ matchId: "demo", token, isOffline });
   const [authOpen, setAuthOpen] = useState(false);
+  const openAuth = useCallback(() => setAuthOpen(true), []);
+  const closeAuth = useCallback(() => setAuthOpen(false), []);
   const [mobileTab, setMobileTab] = useState("live");
   const [mainTab, setMainTab] = useState("commentary");
   const [railTab, setRailTab] = useState("predict");
@@ -82,7 +84,7 @@ export default function App() {
         onInstall={promptInstall}
         push={push}
         user={user}
-        onOpenAuth={() => setAuthOpen(true)}
+        onOpenAuth={openAuth}
         onLogout={logout}
       />
 
@@ -249,7 +251,7 @@ export default function App() {
                 <PredictionsPanel
                   match={match}
                   isOffline={isOffline}
-                  onOpenAuth={() => setAuthOpen(true)}
+                  onOpenAuth={openAuth}
                 />
               )}
               {railTab === "board" && (
@@ -266,7 +268,7 @@ export default function App() {
                   aiStatus={aiStatus}
                   isOffline={isOffline}
                   onMessagePosted={appendChatMessage}
-                  onOpenAuth={() => setAuthOpen(true)}
+                  onOpenAuth={openAuth}
                 />
               )}
             </div>
@@ -304,7 +306,7 @@ export default function App() {
                 <PredictionsPanel
                   match={match}
                   isOffline={isOffline}
-                  onOpenAuth={() => setAuthOpen(true)}
+                  onOpenAuth={openAuth}
                 />
               </section>
               <section className="overflow-hidden rounded-xl border border-pavilion-border bg-pavilion-surface">
@@ -324,7 +326,7 @@ export default function App() {
                 aiStatus={aiStatus}
                 isOffline={isOffline}
                 onMessagePosted={appendChatMessage}
-                onOpenAuth={() => setAuthOpen(true)}
+                onOpenAuth={openAuth}
               />
             </section>
           )}
@@ -356,7 +358,7 @@ export default function App() {
         </div>
       </nav>
 
-      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+      <AuthModal open={authOpen} onClose={closeAuth} />
     </div>
   );
 }

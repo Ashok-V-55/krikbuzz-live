@@ -190,7 +190,7 @@ export function Header({
               <button
                 type="button"
                 onClick={onLogout}
-                className="rounded-lg border border-pavilion-border bg-pavilion-elevated px-2.5 py-1.5 text-xs font-medium text-pavilion-chalk transition hover:border-pavilion-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pavilion-emerald"
+                className="whitespace-nowrap rounded-lg border border-pavilion-border bg-pavilion-elevated px-2.5 py-1.5 text-xs font-medium text-pavilion-chalk transition hover:border-pavilion-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pavilion-emerald"
               >
                 Log out
               </button>
@@ -199,7 +199,7 @@ export function Header({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="rounded-lg bg-pavilion-emerald px-3 py-1.5 text-xs font-bold text-pavilion-base transition hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pavilion-chalk"
+              className="whitespace-nowrap rounded-lg bg-pavilion-emerald px-3 py-1.5 text-xs font-bold text-pavilion-base transition hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pavilion-chalk"
             >
               Sign in
             </button>

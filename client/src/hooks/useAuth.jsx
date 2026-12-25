@@ -22,10 +22,14 @@ export function AuthProvider({ children }) {
         saveAuth(initial.token, data.user);
         setAuth({ token: initial.token, user: data.user });
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
-        clearAuth();
-        setAuth({ token: null, user: null });
+        // Clear session ONLY on HTTP 401 (invalid/expired token or deleted user).
+        // Preserve token during offline reloads or transient network/503 errors.
+        if (err?.status === 401) {
+          clearAuth();
+          setAuth({ token: null, user: null });
+        }
       })
       .finally(() => {
         if (active) setChecking(false);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../hooks/useAuth.jsx";
 
 export function AuthModal({ open, onClose }) {
@@ -9,17 +9,28 @@ export function AuthModal({ open, onClose }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const onCloseRef = useRef(onClose);
 
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // Reset form mode/error ONLY when opening the dialog (never on parent live-tick re-renders!)
   useEffect(() => {
     if (!open) return;
     setMode("login");
     setError(null);
+  }, [open]);
+
+  // Keyboard Escape dismissal using stable ref so live ball ticks never reset modal state
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current?.();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -76,11 +87,10 @@ export function AuthModal({ open, onClose }) {
               setMode("login");
               setError(null);
             }}
-            className={`rounded-md py-1.5 text-xs font-semibold transition ${
-              mode === "login"
-                ? "bg-pavilion-elevated text-pavilion-chalk"
-                : "text-pavilion-muted hover:text-pavilion-chalk"
-            }`}
+            className={`rounded-md py-1.5 text-xs font-semibold transition ${mode === "login"
+              ? "bg-pavilion-elevated text-pavilion-chalk"
+              : "text-pavilion-muted hover:text-pavilion-chalk"
+              }`}
           >
             Log in
           </button>
@@ -90,11 +100,10 @@ export function AuthModal({ open, onClose }) {
               setMode("signup");
               setError(null);
             }}
-            className={`rounded-md py-1.5 text-xs font-semibold transition ${
-              mode === "signup"
-                ? "bg-pavilion-elevated text-pavilion-chalk"
-                : "text-pavilion-muted hover:text-pavilion-chalk"
-            }`}
+            className={`rounded-md py-1.5 text-xs font-semibold transition ${mode === "signup"
+              ? "bg-pavilion-elevated text-pavilion-chalk"
+              : "text-pavilion-muted hover:text-pavilion-chalk"
+              }`}
           >
             Sign up
           </button>
@@ -116,7 +125,7 @@ export function AuthModal({ open, onClose }) {
                 onChange={(e) => setName(e.target.value)}
                 autoComplete="name"
                 className="mt-1 w-full rounded-lg border border-pavilion-border bg-pavilion-base px-3 py-2 text-sm text-pavilion-chalk focus:border-pavilion-emerald focus:outline-none focus:ring-1 focus:ring-pavilion-emerald"
-                placeholder="Aarav Mehta"
+                placeholder="Enter your name"
               />
             </div>
           )}
