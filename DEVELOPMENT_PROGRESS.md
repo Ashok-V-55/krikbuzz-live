@@ -1,7 +1,7 @@
 # Krikbuzz Live — Development Progress
 
-> **Last updated:** 2026-12-25 (00:16 IST)  
-> **Session status:** **ALL mandatory (`M1`–`M7`) + good-to-have (`G1`, `G2`) + bonus (`B1`, `B2`, `B3`) implemented!** (`61/61` server tests passing, Vite build `5.61s`, live server running on `http://localhost:4000` with Atlas, Gemini/Groq, Redis Cloud, PWA `v2`, Voice Ask & Web Push VAPID). Ready for **always-on HTTPS deployment before Dec 27**.  
+> **Last updated:** 2026-12-25 (18:33 IST)  
+> **Session status:** **Final pre-push verification complete (`65/65` tests, Vite build, secret scan, clean `main` tree)!** Ready to push to `https://github.com/Ashok-V-55/krikbuzz-live.git` upon user approval.  
 > **Git status:** Uncommitted working tree on branch `master` (awaiting user approval before any commit/push).  
 > **Target completion:** Before Saturday, **December 26, 2026** (submission deadline **December 27, 2026**; operational uptime through **January 31, 2027**).
 
@@ -18,6 +18,19 @@
     - Crash/restart transactional consistency (`withTransaction` + startup reconciliation sweep)
     - Race-condition-safe WebSocket replay (`SYNCING` buffer + dedup-on-drain)
     - Official API/WS contracts, UI design system ("Broadcast Night Pavilion"), testing matrix, deployment notes, and 100k-fan bottleneck analysis.
+- **Post-2028a38 Manual QA & Pre-Push Fixes (`Completed`):**
+  - **`AuthModal` live-tick reset bug fixed** (`client/src/components/AuthModal.jsx`, `client/src/App.jsx`): split `useEffect` so mode/error reset only on `[open]` and `Escape` uses a ref; memoized `openAuth`/`closeAuth` with `useCallback`. Verified live against `http://localhost:4000` across multiple `2.9s` ticks (`signupStayedOpenAcrossLiveTicks: true`, `loginStayedOpenAcrossLiveTicks: true`, `Escape` close & reopen reset).
+  - **Manual placeholder update verified:** `placeholder="Enter your name"` in `AuthModal.jsx` (confirmed live in headless Chrome).
+  - **Offline session preservation** (`client/src/hooks/useAuth.jsx`): clears stored JWT **only** on HTTP `401` (not offline/network/`503` errors).
+  - **Mobile `390px` header polish** (`client/src/components/Header.jsx`): added `whitespace-nowrap` to `Log out` / `Sign in` so buttons stay single-line on narrow phones.
+  - **Commentary recovery, honest fallback & quota accuracy** (`server/src/ai/commentary.js`, `server/src/ai/quotaGuard.js`, `server/src/server.js`, `client/src/lib/format.js`, `client/src/components/BallFeed.jsx`, `client/src/hooks/useMatchSocket.js`):
+    - Wrapped background `Ball.updateOne` calls in `try/catch` and attached `.catch()` on timer flushes so transient MongoDB drops never crash the server.
+    - Adjusted `liveBatchSize=6` with **`liveMaxWaitMs=18_000`** (and `idleMaxWaitMs=30_000`), fixing the earlier `6,000ms` window mismatch that flushed prematurely at 3 balls (`9,931 req/day` instead of `4,966 req/day`). Updated `getQuotaProjection()` to account for `maxWaitMs`.
+    - Compacted per-ball commentary prompt keys (~40% fewer input tokens).
+    - Kept `QuotaGuard` `dayCount` **conservative** (removed `503` refund that risked underestimating provider-counted requests or going negative in DB); shortened upstream `503` cooldown from `90s` → `35s`; kept `AI_RATE_LIMITED` pacing waits from tripping the circuit breaker; added retry timer when `ready.length === 0`.
+    - Emitted real-time `{ type: "ai_status" }` WS event on circuit open/close + 15s sync while online.
+    - Added clearly labeled non-AI deterministic **`FALLBACK`** commentary in `BallFeed.jsx` during cooldowns/outages (auto-swaps back to real **`AI`** badge on recovery).
+  - **New regression suite** (`server/tests/prePushRegression.test.js`): 4 tests covering effective batch-size math (`18s → 6`, `6s → 3`), conservative no-refund `503` accounting, `AI_RATE_LIMITED` non-tripping, and deterministic fallback accuracy.
 - **Phase 16 — B1 Wicket Push Notifications (`In Progress` — Mocked QA Passed; Real FCM Pending):**
   - Installed `web-push` in `server/` (`0 vulnerabilities`), generated VAPID keypair directly into gitignored `.env` (private key never printed), documented placeholders in `.env.example`, and added `config.vapid` in `server/src/config/env.js`.
   - Added `server/src/models/PushSubscription.js` (unique `endpoint` + SHA-256 `endpointHash`) and `server/src/models/PushDeliveryLog.js` (unique `{ matchId, seq }` distributed idempotency + 30-day TTL).
@@ -164,9 +177,9 @@
 ## 3. Actual Test & Build Results
 
 - **Server automated test suite** (`npm --prefix krikbuzz-live/server test`, Node 24 `node --test` + **`MongoMemoryReplSet` real ACID transactions**):
-  - **Result (2026-12-25, Phase 16):** **`61 passed, 0 failed, 0 cancelled, 0 skipped`** (`12221.79 ms`, 11 suites). Includes 4 new `pushNotifications.test.js` tests (SSRF, public-key safety, distributed idempotency + `410` pruning, `429` rate limit).
-  - **50-Client WS Fan-Out Benchmark (`websocket.test.js`):** **`p50 = 24.74 ms` · `p95 = 56.93 ms` · `max = 57.51 ms`**.
-  - **Frontend production build (2026-12-25, Phase 16):** Succeeded in `5.61 s` (`dist/index.html 1.23 kB`, CSS `22.36 kB`, JS `226.45 kB`).
+  - **Result (2026-12-25, pre-push):** **`65 passed, 0 failed, 0 cancelled, 0 skipped`** (12 suites, incl. `prePushRegression.test.js`).
+  - **Previous (Phase 16):** `61 passed, 0 failed` (`12221.79 ms`, 11 suites; 50-client WS max `57.51 ms`).
+  - **Frontend production build (2026-12-25, pre-push):** Succeeded in `8.46 s` (`dist/index.html 1.23 kB`, CSS `22.36 kB`, JS `228.88 kB`).
   - **Phase 5 AI tests note:** used clearly labeled **`mock_test_provider`**. Real provider verification awaits live `AI_API_KEY`.
 - **Frontend production build** (`npm --prefix krikbuzz-live/client run build`):
   - **Result:** Succeeded in `1.73 s` (`dist/index.html 0.82 kB`, CSS `21.24 kB`, JS `205.44 kB`, gzip `60.76 kB`).

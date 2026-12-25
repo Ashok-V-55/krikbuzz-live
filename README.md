@@ -12,7 +12,7 @@ A **single-origin** Node.js service (`Express` + native `ws`) serves the built R
 
 - **Hot path (never blocked by AI or Redis):** `Simulator → Pure T20 Engine → MongoDB ACID transaction (lastSeq++, ball insert, prediction lock/score) → Local WS fan-out`
 - **Slow path (decoupled):**
-  - Adaptive micro-batch AI commentary (`3` live / `10` idle) with distributed recovery leases (`cl`/`ce`)
+  - Adaptive micro-batch AI commentary (`liveBatchSize=6` / `liveMaxWaitMs=18s`, `idleBatchSize=10` / `idleMaxWaitMs=30s`) with distributed recovery leases (`cl`/`ce`), compact payloads, real-time `ai_status` WS sync, and clearly labeled non-AI deterministic `FALLBACK` commentary during provider outages
   - Async G2 innings summaries (3 grounded highlights, first-innings premature-victory guard)
   - Async Web Push wicket notifications (`web-push` + VAPID, distributed `{ matchId, seq }` idempotency)
   - Optional Redis Pub/Sub bridge (`ball_bundle` halving command volume + `origin` echo suppression)
@@ -153,7 +153,7 @@ All variables are documented in [`.env.example`](.env.example). **Never commit `
 
 Automated tests are hermetically isolated using `MongoMemoryReplSet` (and `config/env.js` skips `.env` when `NODE_ENV=test`), so running `npm test` **never** touches production MongoDB.
 
-- **Latest run:** `61 passed, 0 failed, 0 skipped` (11 suites)
+- **Latest run:** `65 passed, 0 failed, 0 skipped` (12 suites, including new pre-push commentary recovery, effective batch-size math, conservative `503` quota accounting, and fallback labeling tests)
 - **50-client WS latency benchmark:** well under `1,000 ms` (`~25–111 ms` max across test runs; see [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md))
 - **Live verified:** MongoDB Atlas M0 transactions, Google AI Studio + Groq failover, real 2-instance Redis Cloud Pub/Sub (`verifyRedisCluster.js`), G2 innings summaries, streamed replay (`5,190` balls), and Playwright offline PWA reload + SW `v1 → v2` safe update.
 - **Mocked / pending manual checks:**
@@ -175,7 +175,8 @@ Automated tests are hermetically isolated using `MongoMemoryReplSet` (and `confi
 
 ## Known Limitations
 
-- **Prolonged dual-Gemma `503` outages on free tier:** Healthy Gemma 4 (`14,400 RPD` each) handles `every_ball` micro-batched commentary sustainably at \$0/mo; if both Gemma models experience multi-hour `503` spikes, Flash-Lite + Groq free fallbacks cover ~`4,150–4,700` balls/day until UTC reset.
+- **Prolonged dual-Gemma `503` outages on free tier:** Healthy Gemma 4 (`14,400 RPD` / `16K TPM` each) handles `every_ball` micro-batched commentary sustainably at \$0/mo (`2,980` idle batches/day; `4,966` live batches/day at `liveBatchSize=6`, `liveMaxWaitMs=18s`). During prolonged Google `503` outages, free fallbacks (`gemini-3.5-flash-lite`: `360` P3 batches/day + Groq `gpt-oss-20b`: `55` P3 batches/day) cover ~`4,150–4,700` balls/day until UTC reset; while cooling down, the UI shows factual, clearly labeled non-AI `FALLBACK` commentary and automatically restores real `AI` commentary on recovery.
+- **Conservative quota accounting:** `QuotaGuard` intentionally does **not** refund `dayCount` on upstream `503`/`5xx`/timeouts so timed-out or provider-counted requests never underestimate usage.
 - **Plaintext `redis://` on Redis Cloud Free:** Default free endpoint on port `13702` lacks TLS; use private loopback (`127.0.0.1`), VPC internal Redis, or a TLS-enabled `rediss://` plan in production.
 - **In-memory HTTP rate limiter:** Exact on single-instance deployments; migrate to Redis sorted sets if running 2+ production HTTP replicas behind a load balancer.
 - **Manual HTTPS checks pending:** Native PWA install dialog, real FCM push delivery, and real hardware microphone Voice Ask should be checked manually once deployed over HTTPS.

@@ -437,7 +437,7 @@ Every state-changing operation is designed to survive a hard process crash (`SIG
     "createdAt": "2026-12-23T10:00:00.000Z"
   }
   ```
-- **Additional event types** (ignored cleanly by tests filtering `msg.type === "ball"`): `snapshot`, `sync_complete`, `match_sync`, `commentary`, `chat`, `leaderboard`, `match_state`, `innings_summary`, `error`.
+- **Additional event types** (ignored cleanly by tests filtering `msg.type === "ball"`): `snapshot`, `sync_complete`, `match_sync`, `commentary`, `ai_status`, `chat`, `leaderboard`, `match_state`, `innings_summary`, `error`.
 
 ### 5.3 Multi-Instance Redis Pub/Sub & Cluster Status (G1)
 
@@ -523,10 +523,10 @@ Zero vendor SDK bloat — uses native Node 24 `fetch` + `AbortController` timeou
 - **Default mode: `AI_COMMENTARY_MODE=every_ball`.** Every single ball generated is enqueued with `commentaryStatus: "pending"` and receives genuine, ball-data-only 1-line AI commentary — **whether fans are connected or not!**
 - **How we meet `~28,800–29,793 balls/day` reliably and cost-efficiently:**
   - **Adaptive Micro-Batching:** Instead of 1 HTTP call per ball (`~29k req/day`), the async worker batches deliveries into a single strict JSON-array prompt (`[{ "seq": 101, "line": "..." }, ...]`), validating every `seq` individually:
-    - **When viewers are live-connected:** flush every **`3` balls** (~9s max commentary delay — snappy UX, ~3× fewer requests).
-    - **When idle (no active WS viewers):** flush every **`10` balls** (~29s batch — **~10× fewer requests** = **`~2,980 req/day`, ~2.1 RPM**, amortizing the system prompt 10×!).
-    - **Every single ball still gets genuine, ball-data-only AI commentary!**
-  - **Honest failure/retry handling:** On `429` or timeout, keep `commentaryStatus: "pending"` and retry with exponential backoff (never drop silently, never disguise template text as AI). Only after exhausted retries does a ball briefly show `unavailable` until the periodic pending-commentary sweep retries when the circuit breaker closes.
+    - **When viewers are live-connected:** batch size **`6` balls**, `liveMaxWaitMs: 18_000ms` (~17.4s window at `2900ms`/ball → **`4,966 req/day`**, `3.45 RPM` — *adjusted from an earlier `6,000ms` cap which had flushed prematurely at 3 balls*).
+    - **When idle (no active WS viewers):** batch size **`10` balls**, `idleMaxWaitMs: 30_000ms` (~29s window → **`2,980 req/day`**, `2.07 RPM`, compact payload ~`920` input + `240` output tokens/batch).
+    - **Every single ball still gets genuine, ball-data-only AI commentary when providers are healthy!**
+  - **Honest failure/retry & conservative quota handling:** Upstream `503` cools down for **`35s`** (strict `429` cooldown unchanged). `QuotaGuard` does **not** refund `dayCount` on `503`/`5xx`/timeouts so usage is never underestimated. Local `AI_RATE_LIMITED` (`rpm_limit`/`tpm_limit`) waits reschedule cleanly without tripping the global circuit breaker. While cooling down, `BallFeed.jsx` renders factual deterministic commentary clearly badged **`FALLBACK`** (`(AI cooling down)`), never disguised as AI, and swaps automatically to **`AI`** once `{ type: "commentary", commentaryStatus: "ready" }` arrives (plus real-time `{ type: "ai_status" }` WS sync).
   - **Exact cost & quota realism:**
     - Consumer subscriptions (Gemini Advanced, ChatGPT Plus, Claude Pro) do **NOT** include developer API credits.
     - At batch size 10 (`~2,980 req/day`): ~`2.5M–3.5M` input + ~`0.9M` output tokens/day (~`95–135M` total tokens over 39 days). Exact free-tier RPD limits and per-token pricing vary by vendor/date and must be confirmed directly on the provider dashboard before enabling billing.
